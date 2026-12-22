@@ -48,18 +48,29 @@ export async function startMockImmich() {
   const app = Fastify();
   const requests: { url: string; headers: Record<string, unknown> }[] = [];
   /** Simulates an API key without the activity.read permission. */
-  const state = { activitiesForbidden: false };
+  const state = {
+    activitiesForbidden: false,
+    /** Further API keys (other Immich users) and the album ids each of them can see; API_KEY sees all. */
+    keys: {} as Record<string, string[]>,
+  };
+  const visible = (key: unknown, albumId: string) =>
+    key === API_KEY || (typeof key === "string" && (state.keys[key]?.includes(albumId) ?? false));
 
   app.addHook("onRequest", async (req, reply) => {
     requests.push({ url: req.url, headers: req.headers });
-    if (req.headers["x-api-key"] !== API_KEY) return reply.code(401).send({ message: "unauthorized" });
+    const key = req.headers["x-api-key"];
+    if (key !== API_KEY && !(typeof key === "string" && key in state.keys)) {
+      return reply.code(401).send({ message: "unauthorized" });
+    }
   });
 
   app.get("/api/server/ping", async () => ({ res: "pong" }));
-  app.get("/api/albums", async () => albums.map(({ assets: _a, ...rest }) => rest));
+  app.get("/api/albums", async (req) =>
+    albums.filter((a) => visible(req.headers["x-api-key"], a.id)).map(({ assets: _a, ...rest }) => rest),
+  );
   app.get<{ Params: { id: string } }>("/api/albums/:id", async (req, reply) => {
     const album = albums.find((a) => a.id === req.params.id);
-    if (!album) return reply.code(400).send({ message: "Not found or no album.read access" });
+    if (!album || !visible(req.headers["x-api-key"], album.id)) return reply.code(400).send({ message: "Not found or no album.read access" });
     const { assets, ...rest } = album;
     return (req.query as Record<string, string>).withoutAssets === "true" ? rest : { ...rest, assets };
   });
@@ -67,7 +78,7 @@ export async function startMockImmich() {
     "/api/search/metadata",
     async (req) => {
       const album = albums.find((a) => a.id === req.body.albumIds[0]);
-      const all = album?.assets ?? [];
+      const all = album && visible(req.headers["x-api-key"], album.id) ? album.assets : [];
       const start = (req.body.page - 1) * 2; // tiny page size to exercise pagination
       const items = all.slice(start, start + 2);
       const nextPage = start + 2 < all.length ? String(req.body.page + 1) : null;

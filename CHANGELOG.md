@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an mediatimeline. Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die Versionsnummern [Semantic Versioning](https://semver.org/lang/de/). Die Versionen bis 0.6.0 wurden nachträglich aus den Pull Requests zusammengestellt.
 
+## [1.2.0] – 2026-11-01
+
+### Neu
+- **Mehrere Nutzer in der Adminseite, jeder mit eigenem Immich-Key (optional).** In `admin.users` bekommt ein Nutzer (Name wie `Remote-User` bzw. aus OpenID Connect) einen eigenen Immich-API-Key, auch per Datei (`immichApiKeyFile`). Er sieht dann nur die Alben, die dieser Key sehen kann, und nur seine eigenen Links; Änderungen an Links anderer Nutzer antworten wie bei einer unbekannten Nummer (404). Die öffentlichen Timelines (Fotos, Videos, Kommentare, Linkvorschau, Startseite) laden mit dem Key des Link-Besitzers. Oben steht „eigener“ bzw. „gemeinsamer Immich-Zugang“.
+- Ohne `admin.users` ändert sich nichts. Wer nicht eingetragen ist, arbeitet mit `immich.apiKey` und sieht den gemeinsamen Topf, in dem alle bisherigen Links bleiben (neue Spalte `owner`, Migration 11). Siehe README, „Mehrere Nutzer mit eigenem Immich-Key“.
+
 ## [1.1.1] – 2026-11-01
 
 ### Geändert
@@ -206,6 +212,7 @@ Alle nennenswerten Änderungen an mediatimeline. Das Format folgt [Keep a Change
 - Öffentliche Foto-Timelines aus Immich-Alben: Adminseite hinter Authelia, teilbare Links mit optionalem Passwort und Ablaufdatum, Karte der Aufnahmeorte, Fotos und Videos nach Tagen (#1).
 - Container-Image auf der GitHub Container Registry, gebaut von GitHub Actions (#2).
 
+[1.2.0]: https://github.com/dertika/mediatimeline/pull/73
 [1.1.1]: https://github.com/dertika/mediatimeline/pull/72
 [1.1.0]: https://github.com/dertika/mediatimeline/pull/69
 [1.0.1]: https://github.com/dertika/mediatimeline/pull/68

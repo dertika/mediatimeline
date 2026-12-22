@@ -42,6 +42,12 @@ admin:
   # MEDIATIMELINE_PROXY_SECRET_FILE statt hier im Klartext.
   # proxySecret: "…"
   # proxySecretHeader: X-Proxy-Auth
+  # Optional: Nutzer mit eigenem Immich-Key. Sie sehen nur die Alben und Links dieses Keys.
+  # Alle anderen arbeiten weiter mit immich.apiKey (gemeinsamer Topf, wie bisher).
+  # name = Remote-User (Authelia) bzw. Name aus OpenID Connect, genau so geschrieben.
+  # users:
+  #   - name: bob
+  #     immichApiKey: "…"          # oder: immichApiKeyFile: /run/secrets/bob-immich
   # Optional zweiter Weg: Anmeldung über OpenID Connect (Keycloak, Authentik, Authelia als
   # OIDC-Anbieter, …), wenn kein nginx mit Authelia-Header vorgeschaltet ist.
   # Braucht server.publicBaseUrl. Rücksprungadresse beim Anbieter:

@@ -154,6 +154,25 @@ Neue Version veröffentlichen: Version in den `package.json` und im Changelog er
 
 In Immich unter *Kontoeinstellungen → API-Schlüssel* einen Key mit den Rechten `album.read`, `asset.read` und `asset.view` anlegen. Für Kommentare zusätzlich `activity.read` – fehlt es, funktioniert die Timeline weiterhin, nur ohne Kommentare (Warnung im Log). Statt in `config.yaml` kann der Key auch als Podman-Secret übergeben werden (siehe Kommentare in `deploy/mediatimeline.container`).
 
+### Mehrere Nutzer mit eigenem Immich-Key (optional)
+
+Standardmäßig arbeiten alle Admin-Nutzer mit dem einen Key aus `immich.apiKey` und sehen dieselben Alben und Links. Mit `admin.users` bekommt ein Nutzer einen **eigenen** Immich-Key: Er sieht in der Adminseite nur die Alben, die dieser Key sehen kann (Immich liefert zu einem Key nur die Alben seines Immich-Nutzers), und nur seine eigenen Links. Auch seine geteilten Timelines laden die Fotos mit seinem Key, nie mit dem eines anderen.
+
+```yaml
+admin:
+  users:
+    - name: bob                       # genau wie Remote-User (Authelia) bzw. der Name aus OpenID Connect
+      immichApiKey: "…"               # oder: immichApiKeyFile: /run/secrets/bob-immich
+```
+
+Die Keys brauchen dieselben Rechte wie der gemeinsame Key (siehe oben). Nach Änderungen den Dienst neu starten.
+
+- **Wer nicht in `admin.users` steht**, arbeitet wie bisher mit dem gemeinsamen Key `immich.apiKey` und sieht den **gemeinsamen Topf**: alle Links, die vor dieser Funktion oder von solchen Nutzern angelegt wurden. Ein neuer Admin-Nutzer **ohne** Eintrag sieht deshalb alles, was der gemeinsame Key sieht. Wer die Trennung durchsetzen will, trägt jeden Nutzer mit eigenem Key ein.
+- Bestehende Links bleiben im gemeinsamen Topf. Bekommt jemand später einen eigenen Key, sieht er sie nicht mehr als seine.
+- Links anderer Nutzer sind für einen Nutzer nicht vorhanden: Ändern oder Widerrufen antwortet wie bei einer unbekannten Nummer (404).
+- „Cache leeren“ leert nur den Zwischenspeicher des eigenen Zugangs.
+- Alben, die jemand **mit** dem Immich-Nutzer teilt, erscheinen in dessen Liste (das entscheidet Immich, nicht mediatimeline).
+
 ## Authelia & nginx
 
 `deploy/nginx/mediatimeline.conf` (plus Snippet `mediatimeline-proxy.conf`) enthält eine vollständige Beispielkonfiguration:

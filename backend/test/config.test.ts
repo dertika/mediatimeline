@@ -21,6 +21,37 @@ describe("config", () => {
     expect(() => parseConfig({ ...base, geocoder: { timeoutSeconds: 61 } })).toThrow();
   });
 
+  describe("admin users with an own Immich key", () => {
+    const base = { immich: { url: "https://immich.example.com", apiKey: "k" } };
+
+    it("has none by default and accepts a list", () => {
+      expect(parseConfig(base).admin.users).toEqual([]);
+      const config = parseConfig({ ...base, admin: { users: [{ name: "bob", immichApiKey: "bk" }] } });
+      expect(config.admin.users).toEqual([{ name: "bob", immichApiKey: "bk" }]);
+    });
+
+    it("rejects duplicate names and entries without a key", () => {
+      const two = [{ name: "bob", immichApiKey: "a" }, { name: "bob", immichApiKey: "b" }];
+      expect(() => parseConfig({ ...base, admin: { users: two } })).toThrow(/eindeutig/);
+      expect(() => parseConfig({ ...base, admin: { users: [{ name: "bob" }] } })).toThrow(/immichApiKey/);
+      expect(() => parseConfig({ ...base, admin: { users: [{ immichApiKey: "x" }] } })).toThrow(/name/);
+    });
+
+    it("reads a key from a file", () => {
+      const dir = mkdtempSync(join(tmpdir(), "mt-"));
+      const path = join(dir, "config.yaml");
+      writeFileSync(join(dir, "bob-key"), "from-secret\n");
+      writeFileSync(
+        path,
+        `immich:\n  url: https://a.example\n  apiKey: k\nadmin:\n  users:\n    - name: bob\n      immichApiKeyFile: ${join(dir, "bob-key")}\n`,
+      );
+      expect(loadConfig({ MEDIATIMELINE_CONFIG: path }).admin.users).toEqual([{ name: "bob", immichApiKey: "from-secret" }]);
+
+      writeFileSync(path, `immich:\n  url: https://a.example\n  apiKey: k\nadmin:\n  users:\n    - name: bob\n      immichApiKeyFile: ${join(dir, "fehlt")}\n`);
+      expect(() => loadConfig({ MEDIATIMELINE_CONFIG: path })).toThrow(/nicht lesbar/);
+    });
+  });
+
   it("fails with a readable message when required values are missing", () => {
     expect(() => parseConfig({ immich: { url: "nope" } })).toThrow(/immich\.url[\s\S]*immich\.apiKey/);
   });

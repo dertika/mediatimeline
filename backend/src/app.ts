@@ -9,6 +9,7 @@ import type { Config } from "./config.js";
 import { Geocoder } from "./geocoder.js";
 import { GeoPulseClient } from "./geopulse.js";
 import { AlbumCache } from "./immich/cache.js";
+import { Tenants } from "./immich/tenants.js";
 import { ImmichClient, ImmichError } from "./immich/client.js";
 import { OidcProvider, oidcRoutes } from "./auth/oidc.js";
 import { adminRoutes } from "./routes/admin.js";
@@ -21,6 +22,8 @@ export interface AppDeps {
   store: ShareStore;
   immich: ImmichClient;
   cache: AlbumCache;
+  /** The Immich access of every owner of links (the shared key and admin users' own keys). */
+  tenants: Tenants;
   geocoder: Geocoder;
   /** Only when `geopulse` is configured. */
   geopulse: GeoPulseClient | null;
@@ -53,6 +56,9 @@ export async function buildApp(opts: BuildOptions): Promise<FastifyInstance> {
   const cache = new AlbumCache(immich, config.cache.albumTtlSeconds * 1000, Date.now, (msg, err) =>
     app.log.warn({ err }, msg),
   );
+  const tenants = new Tenants({ client: immich, cache }, config, (client) =>
+    new AlbumCache(client, config.cache.albumTtlSeconds * 1000, Date.now, (msg, err) => app.log.warn({ err }, msg)),
+  );
   const geocoder = opts.geocoder ?? new Geocoder(config.geocoder.url, fetch, config.geocoder.timeoutSeconds * 1000);
   const geopulse =
     opts.geopulse !== undefined
@@ -60,7 +66,7 @@ export async function buildApp(opts: BuildOptions): Promise<FastifyInstance> {
       : config.geopulse
         ? new GeoPulseClient(config.geopulse.url, config.geopulse.apiKey, config.cache.albumTtlSeconds * 1000)
         : null;
-  const deps: AppDeps = { config, store, immich, cache, geocoder, geopulse };
+  const deps: AppDeps = { config, store, immich, cache, tenants, geocoder, geopulse };
 
   // JSON and HTML only in practice: images and videos are not compressible types.
   await app.register(compress, { encodings: ["br", "gzip"], threshold: 1024 });

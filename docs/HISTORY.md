@@ -194,6 +194,12 @@ Dieses Dokument hält fest, was in den Claude-Code-Sitzungen gebaut wurde, **war
 - Wunsch: Dependabot soll nur „abgehangene“ Updates vorschlagen. Umsetzung mit `cooldown` je Paketsystem (`default-days: 7`, Patch 3, Minor 7, Major 21). Sicherheitsupdates sind vom Cooldown ausgenommen. Schon offene Dependabot-PRs ändern sich nicht; die Wirkung zeigt sich erst beim nächsten Wochenlauf (montags).
 - Im selben PR: Der Bau der Projektseite war zweimal hintereinander rot, weil die Commons-API „Search is currently too busy“ meldete. `demo-data.mjs` wiederholte nur HTTP-Fehler (`get()`), diese Meldung kommt aber als HTTP 200 mit `error`-Feld. Jetzt wiederholt `api()` sie bis zu fünfmal (2, 4, 8, 16 s Wartezeit). Der Fehler hatte mit Dependabot nichts zu tun, hätte aber auch den Lauf auf `main` (Pages) getroffen.
 
+### 1.2.0 – Mehrere Admin-Nutzer mit eigenem Immich-Key
+- Wunsch: Mehrbenutzer-Adminbereich, möglich nur, wenn der Key des Nutzers nur dessen Alben zeigt (Immich liefert zu einem Key nur die Alben seines Nutzers). Entschieden auf Nachfrage: Keys in der `config.yaml` (`admin.users`, auch als Datei), der globale Key bleibt Rückfall für alle ohne eigenen Key (Stabilitätszusage: bestehende Einrichtungen laufen unverändert), jeder sieht nur seine eigenen Links.
+- Modell: `shares.owner` (Migration 11; `NULL` = gemeinsamer Topf des globalen Keys). `immich/tenants.ts` hält je Besitzer `ImmichClient` und `AlbumCache`. Admin- und öffentliche Routen wählen den Zugang über `share.owner`, nie über den Anfragenden. Link anderer Besitzer: 404 statt 403.
+- Stolperfallen: Ein neuer Admin-Nutzer ohne Eintrag sieht den ganzen gemeinsamen Topf (Rückfall). Bestehende Links bleiben im gemeinsamen Topf. Ein Link, dessen Besitzer aus der Konfiguration entfällt, wird vom gemeinsamen Key bedient (`Tenants.forOwner`); ob der das Album sieht, entscheidet Immich.
+- Getestet nur gegen die Immich-Attrappe (`mockImmich.ts` kennt jetzt zusätzliche Keys mit eigener Albumsicht), nicht gegen einen Immich mit mehreren Nutzern.
+
 ## Test-Setup in der Cloud-Sitzung
 
 Die E2E-Skripte und Mocks lagen im Scratchpad der Sitzung, nicht im Repo. So lassen sie sich neu bauen:

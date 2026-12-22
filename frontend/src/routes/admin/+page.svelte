@@ -6,7 +6,7 @@
   import { CHANGELOG_URL, VERSION } from "$lib/version";
 
   let albums = $state<AdminAlbum[]>([]);
-  let user = $state<{ name: string; geopulse?: boolean; via?: "header" | "oidc" } | null>(null);
+  let user = $state<{ name: string; geopulse?: boolean; via?: "header" | "oidc"; multiUser?: boolean; ownKey?: boolean } | null>(null);
   let status = $state<"loading" | "ready" | "unauthorized" | "error">("loading");
   /** Set by the server when the admin page can also sign in with OpenID Connect. */
   let loginUrl = $state<string | null>(null);
@@ -95,6 +95,11 @@
     {#if user}
       <span class="muted who">
         Angemeldet als <strong>{user.name}</strong>
+        {#if user.multiUser}
+          <span class="access" title={user.ownKey ? "Du siehst die Alben deines eigenen Immich-Zugangs." : "Du arbeitest mit dem gemeinsamen Immich-Zugang."}>
+            · {user.ownKey ? "eigener Immich-Zugang" : "gemeinsamer Immich-Zugang"}
+          </span>
+        {/if}
         {#if user.via === "oidc"}<button onclick={logout}>Abmelden</button>{/if}
       </span>
     {/if}

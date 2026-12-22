@@ -9,8 +9,8 @@ Der ausführliche Verlauf mit allen Versionen, Gründen, Stolperfallen und dem T
 ```
 backend/src/
   app.ts               Fastify-App, Plugins (cookie, rate-limit, compress, static)
-  config.ts            YAML + ENV (zod); optional: geocoder, geopulse
-  immich/client.ts     Immich-API; immich/cache.ts AlbumCache (TTL + stale-while-revalidate)
+  config.ts            YAML + ENV (zod); optional: geocoder, geopulse, admin.users (eigene Immich-Keys)
+  immich/client.ts     Immich-API; immich/cache.ts AlbumCache (TTL + stale-while-revalidate); immich/tenants.ts Zugang je Link-Besitzer
   geopulse.ts          GeoPulse-Client (API 1.x und v2), buildRoute (Fahrten, Datenschutzradius, Douglas-Peucker)
   geocoder.ts          Photon-Ortssuche für die Adminseite
   routes/public.ts     /api/public/timeline/:token (+ Medien-Proxy, Passwort, route)
@@ -74,6 +74,7 @@ npm run build   # Frontend + Backend
 - Beim Springen zu einem Foto **kein grüner Rahmen** (0.8.1).
 - Ortskarte der Tour (Karte mit Kartenpause beim Ortswechsel) ist pro Link abschaltbar, Standard an. Der Ortsname am Foto bleibt immer; Tageskarten sowie Start und Ziel der Reise behalten ihre Karten.
 - Startseite zeigt nur Timelines, die dieses Gerät selbst gemerkt hat (`visited.ts`, localStorage, höchstens 30, kein Abgleich zwischen Geräten). Passwort-Links ohne Entsperren nie mit Vorschaubild; Gültigkeit über `/api/public/timeline/:token/status`.
+- Mehrere Admin-Nutzer (`admin.users`, 1.2.0): Jeder Link hat einen Besitzer (`shares.owner`, `NULL` = gemeinsamer Topf des globalen Keys); Adminseite und öffentliche Timelines nutzen den Immich-Key des **Besitzers** (`immich/tenants.ts`), nie des Anfragenden. Wer nicht in `admin.users` steht, nutzt den globalen Key (Rückfall, Stabilität). Fremde Links: 404.
 - Akzentfarbe pro Link nur aus der **kuratierten Liste** (`backend/src/accent.ts` und `frontend/src/lib/accents.ts`, gleiche IDs, Test prüft Gleichstand und Kontrast), keine freie Farbwahl. Standard Waldgrün, die Adminseite bleibt grün. Neue Farben nur ans Ende anhängen.
 - Admin-Header gelten nur von `trustedProxies` **und**, wenn `admin.proxySecret` gesetzt ist, mit passendem `X-Proxy-Auth` von nginx (1.1.0, Befund H1: rootless Podman verschleiert die Client-Adresse). Optional wegen Stabilitätszusage; `trustedProxies` nicht auf loopback verkleinern empfehlen.
 - Adminseite: Der **Authelia-Header bleibt der Standardweg**. OpenID Connect (`admin.oidc`) ist optional, standardmäßig aus und für andere Umgebungen gedacht; Gruppen wie bei Authelia (`allowedGroups`). Läuft in einer echten Umgebung eines Bekannten des Nutzers (Stand 1.0.0); die automatischen Tests nutzen weiter eine Attrappe (`backend/test/mockOidc.ts`).

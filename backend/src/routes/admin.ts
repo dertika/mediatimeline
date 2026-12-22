@@ -52,7 +52,13 @@ const GeocodeQuery = z.object({ q: z.string().trim().min(2).max(100) });
 const IdParams = z.object({ id: z.coerce.number().int().positive() });
 
 export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
-  const { store, immich, cache, config, geocoder } = deps;
+  const { store, tenants, config, geocoder } = deps;
+
+  /** The Immich access and link owner of the signed-in admin user. */
+  const accessOf = (req: FastifyRequest) => {
+    const owner = tenants.ownerOf(req.adminUser);
+    return { owner, ...tenants.forOwner(owner) };
+  };
 
   const { userHeader, groupsHeader, allowedGroups, proxySecret, proxySecretHeader, oidc } = config.admin;
   app.addHook(
@@ -103,11 +109,18 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
   });
 
   // Also tells the admin page which optional integrations are set up.
-  app.get("/api/admin/me", async (req) => ({ ...req.adminUser, geopulse: Boolean(config.geopulse) }));
+  app.get("/api/admin/me", async (req) => ({
+    ...req.adminUser,
+    geopulse: Boolean(config.geopulse),
+    // With admin.users: whether this user works with an own Immich key (else with the shared one).
+    multiUser: tenants.multiUser,
+    ownKey: tenants.ownerOf(req.adminUser) !== null,
+  }));
 
   app.get("/api/admin/immich/albums", async (req) => {
-    const albums = await immich.listAlbums();
-    const shares = store.list();
+    const { owner, client } = accessOf(req);
+    const albums = await client.listAlbums();
+    const shares = store.listForOwner(owner);
     return albums
       .map((a) => ({
         id: a.id,
@@ -125,7 +138,7 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
   app.get<{ Params: { assetId: string } }>(
     "/api/admin/immich/assets/:assetId/thumbnail",
     async (req, reply) => {
-      const upstream = await immich.thumbnail(req.params.assetId, "thumbnail", forwardableHeaders(req));
+      const upstream = await accessOf(req).client.thumbnail(req.params.assetId, "thumbnail", forwardableHeaders(req));
       return pipeUpstream(reply, upstream, "private, max-age=3600");
     },
   );
@@ -142,14 +155,15 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
     }
   });
 
-  app.get("/api/admin/shares", async (req) => store.list().map((s) => toDto(s, req)));
+  app.get("/api/admin/shares", async (req) => store.listForOwner(accessOf(req).owner).map((s) => toDto(s, req)));
 
   app.post("/api/admin/shares", async (req, reply) => {
     const body = CreateShareBody.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "invalid_body" });
     // Verifies the album exists and that the API key can read it.
-    await immich.getAlbum(body.data.albumId);
-    const share = store.create(body.data.albumId, req.adminUser?.name ?? null);
+    const { owner, client } = accessOf(req);
+    await client.getAlbum(body.data.albumId);
+    const share = store.create(body.data.albumId, req.adminUser?.name ?? null, owner);
     return reply.code(201).send(toDto(share, req));
   });
 
@@ -157,6 +171,8 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
     const params = IdParams.safeParse(req.params);
     const body = UpdateShareBody.safeParse(req.body);
     if (!params.success || !body.success) return reply.code(400).send({ error: "invalid_body" });
+    // Other owners' links look like unknown ones.
+    if (!store.getForOwner(params.data.id, accessOf(req).owner)) return reply.code(404).send({ error: "not_found" });
     const { password, ...rest } = body.data;
     const updated = store.update(params.data.id, {
       ...rest,
@@ -172,12 +188,13 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
   app.delete("/api/admin/shares/:id", async (req, reply) => {
     const params = IdParams.safeParse(req.params);
     if (!params.success) return reply.code(400).send({ error: "invalid_body" });
+    if (!store.getForOwner(params.data.id, accessOf(req).owner)) return reply.code(404).send({ error: "not_found" });
     if (!store.delete(params.data.id)) return reply.code(404).send({ error: "not_found" });
     return reply.code(204).send();
   });
 
-  app.post("/api/admin/cache/clear", async () => {
-    cache.invalidate();
+  app.post("/api/admin/cache/clear", async (req) => {
+    accessOf(req).cache.invalidate();
     return { ok: true };
   });
 }

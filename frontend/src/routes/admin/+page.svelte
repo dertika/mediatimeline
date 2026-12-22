@@ -177,7 +177,7 @@
             {#each album.shares as share (share.id)}
               <ShareEditor
                 {share}
-                geopulse={user?.geopulse ?? false}
+                geopulse={share.geopulseAllowed ?? user?.geopulse ?? false}
                 onchange={(updated) => replaceShare(album, updated)}
                 ondelete={(id) => removeShare(album, id)}
               />

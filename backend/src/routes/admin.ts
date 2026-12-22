@@ -6,6 +6,7 @@ import { hashPassword } from "../auth/unlock.js";
 import { CAPTION_SOURCES } from "../caption.js";
 import type { Share } from "../store/db.js";
 import type { AppDeps } from "../app.js";
+import { geoPulseAllowedFor } from "../geopulse.js";
 import { readSession } from "../auth/oidc.js";
 import { publicBaseUrl } from "../url.js";
 import { forwardableHeaders, pipeUpstream } from "./proxy.js";
@@ -87,6 +88,10 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
 
   const baseUrl = (req: FastifyRequest) => publicBaseUrl(config, req);
 
+  /** GeoPulse may be used for a link if both the signed-in user and the link's creator are allowed. */
+  const geopulseAllowed = (share: Share, req: FastifyRequest) =>
+    geoPulseAllowedFor(config, req.adminUser?.name) && geoPulseAllowedFor(config, share.createdBy);
+
   const toDto = (share: Share, req: FastifyRequest) => ({
     id: share.id,
     albumId: share.albumId,
@@ -105,6 +110,7 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
     tripEnd: share.tripEnd,
     tripEndSameAsStart: share.tripEndSameAsStart,
     showRoute: share.showRoute,
+    geopulseAllowed: geopulseAllowed(share, req),
     accent: share.accent,
     photoClickTour: share.photoClickTour,
     highlightMinLikes: share.highlightMinLikes,
@@ -118,7 +124,7 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
   // Also tells the admin page which optional integrations are set up.
   app.get("/api/admin/me", async (req) => ({
     ...req.adminUser,
-    geopulse: Boolean(config.geopulse),
+    geopulse: geoPulseAllowedFor(config, req.adminUser?.name),
     // With admin.users: whether this user works with an own Immich key (else with the shared one).
     multiUser: tenants.multiUser,
     ownKey: tenants.ownerOf(req.adminUser) !== null,
@@ -180,7 +186,11 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
     const body = UpdateShareBody.safeParse(req.body);
     if (!params.success || !body.success) return reply.code(400).send({ error: "invalid_body" });
     // Other owners' links look like unknown ones.
-    if (!store.getForOwner(params.data.id, accessOf(req).owner)) return reply.code(404).send({ error: "not_found" });
+    const existing = store.getForOwner(params.data.id, accessOf(req).owner);
+    if (!existing) return reply.code(404).send({ error: "not_found" });
+    // Switching the route on or setting its range needs permission; switching off and clearing is always fine.
+    const usesGeoPulse = body.data.showRoute === true || Boolean(body.data.routeFrom) || Boolean(body.data.routeTo);
+    if (usesGeoPulse && !geopulseAllowed(existing, req)) return reply.code(403).send({ error: "geopulse_not_allowed" });
     const { password, ...rest } = body.data;
     const updated = store.update(params.data.id, {
       ...rest,

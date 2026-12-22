@@ -69,6 +69,21 @@ describe("config", () => {
     });
   });
 
+  describe("geopulse.allowedUsers", () => {
+    const base = { immich: { url: "https://immich.example.com", apiKey: "k" } };
+    const gp = { url: "https://gp.example.com", apiKey: "t" };
+
+    it("is not set by default (every admin user may use GeoPulse) and may be empty (nobody)", () => {
+      expect(parseConfig({ ...base, geopulse: gp }).geopulse?.allowedUsers).toBeUndefined();
+      expect(parseConfig({ ...base, geopulse: { ...gp, allowedUsers: [] } }).geopulse?.allowedUsers).toEqual([]);
+      expect(parseConfig({ ...base, geopulse: { ...gp, allowedUsers: ["christian"] } }).geopulse?.allowedUsers).toEqual(["christian"]);
+    });
+
+    it("rejects empty names", () => {
+      expect(() => parseConfig({ ...base, geopulse: { ...gp, allowedUsers: [""] } })).toThrow(/allowedUsers/);
+    });
+  });
+
   it("fails with a readable message when required values are missing", () => {
     expect(() => parseConfig({ immich: { url: "nope" } })).toThrow(/immich\.url[\s\S]*immich\.apiKey/);
   });

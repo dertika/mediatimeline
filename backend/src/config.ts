@@ -102,6 +102,9 @@ const ConfigSchema = z.object({
       apiKey: z.string().min(1, "geopulse.apiKey fehlt"),
       // Leaves out the route this close to the start and end of a trip (e.g. home).
       privacyRadiusMeters: z.number().int().min(0).default(1000),
+      // Admin users (name as in Remote-User) whose links may use the route; the token gives
+      // access to one person's location history. Not set = every admin user, as before.
+      allowedUsers: z.array(z.string().min(1, "geopulse.allowedUsers: Name darf nicht leer sein")).optional(),
     })
     .optional(),
 });

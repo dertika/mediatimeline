@@ -1,3 +1,4 @@
+import type { Config } from "./config.js";
 import type { Place } from "./store/db.js";
 
 /**
@@ -40,6 +41,17 @@ export interface RouteOptions {
 
 const EARTH_RADIUS_M = 6_371_000;
 const toRad = (deg: number) => (deg * Math.PI) / 180;
+
+/**
+ * Whether links created by this admin user may use the GeoPulse route. Without `allowedUsers` every
+ * user may (as before); with it, only the listed ones, and a link without a creator never does.
+ */
+export function geoPulseAllowedFor(config: Pick<Config, "geopulse">, name: string | null | undefined): boolean {
+  const gp = config.geopulse;
+  if (!gp) return false;
+  if (gp.allowedUsers === undefined) return true;
+  return name != null && gp.allowedUsers.includes(name);
+}
 
 export function distanceMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const dLat = toRad(lat2 - lat1);

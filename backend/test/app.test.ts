@@ -390,13 +390,13 @@ describe("highlights", () => {
 describe("GeoPulse route", () => {
   const ROUTE = [{ mode: "CAR", points: [[48.1, 11.5, 1], [48.2, 11.6, 2]] }];
 
-  async function appWithGeoPulse(route: () => Promise<unknown>) {
+  async function appWithGeoPulse(route: () => Promise<unknown>, allowedUsers?: string[]) {
     await app.close();
     const config = parseConfig({
       immich: { url: immich.url, apiKey: API_KEY },
       server: { trustedProxies: ["loopback"] },
       admin: { allowedGroups: ["admins"] },
-      geopulse: { url: "http://geopulse:8080/api/v1/", apiKey: "gp-key", privacyRadiusMeters: 500 },
+      geopulse: { url: "http://geopulse:8080/api/v1/", apiKey: "gp-key", privacyRadiusMeters: 500, allowedUsers },
     });
     expect(config.geopulse?.url).toBe("http://geopulse:8080");
     const calls: unknown[][] = [];
@@ -453,6 +453,73 @@ describe("GeoPulse route", () => {
     expect(await patch({ routeFrom: null, routeTo: null })).toMatchObject({ routeFrom: null, routeTo: null });
     const bad = await app.inject({ method: "PATCH", url: `/api/admin/shares/${id}`, headers: ADMIN, payload: { routeFrom: "gestern" } });
     expect(bad.statusCode).toBe(400);
+  });
+
+  describe("with geopulse.allowedUsers", () => {
+    const BOB = { "remote-user": "bob", "remote-groups": "users,admins" };
+    const createAs = async (headers: Record<string, string>) =>
+      (await app.inject({ method: "POST", url: "/api/admin/shares", headers, payload: { albumId: "album-1" } })).json() as {
+        id: number;
+        url: string;
+      };
+    const patchAs = (headers: Record<string, string>, id: number, payload: object) =>
+      app.inject({ method: "PATCH", url: `/api/admin/shares/${id}`, headers, payload });
+    const timeline = (url: string) => app.inject({ url: `/api/public/timeline/${tokenOf(url)}` }).then((r) => r.json());
+
+    it("offers GeoPulse only to the listed users", async () => {
+      await appWithGeoPulse(async () => ROUTE, ["alice"]);
+      const me = async (headers: Record<string, string>) => (await app.inject({ url: "/api/admin/me", headers })).json();
+      expect((await me(ADMIN)).geopulse).toBe(true);
+      expect((await me(BOB)).geopulse).toBe(false);
+
+      const mine = await createAs(ADMIN);
+      const theirs = await createAs(BOB);
+      const dtoOf = async (headers: Record<string, string>, id: number) =>
+        (await app.inject({ url: "/api/admin/shares", headers })).json().find((s: { id: number }) => s.id === id);
+      expect((await dtoOf(ADMIN, mine.id)).geopulseAllowed).toBe(true);
+      expect((await dtoOf(BOB, theirs.id)).geopulseAllowed).toBe(false);
+    });
+
+    it("refuses to switch the route on for others, but lets anybody switch it off", async () => {
+      await appWithGeoPulse(async () => ROUTE, ["alice"]);
+      const theirs = await createAs(BOB);
+      for (const payload of [{ showRoute: true }, { routeFrom: "2026-05-01T00:00:00Z" }, { routeTo: "2026-07-01T00:00:00Z" }]) {
+        const res = await patchAs(BOB, theirs.id, payload);
+        expect([payload, res.statusCode, res.json()]).toEqual([payload, 403, { error: "geopulse_not_allowed" }]);
+      }
+      // alice may not switch it on for a link of bob either: its creator is not allowed
+      expect((await patchAs(ADMIN, theirs.id, { showRoute: true })).statusCode).toBe(403);
+      store.update(theirs.id, { showRoute: true, routeFrom: "2026-05-01T00:00:00.000Z" });
+      const off = await patchAs(BOB, theirs.id, { showRoute: false, routeFrom: null });
+      expect(off.statusCode).toBe(200);
+      expect(off.json()).toMatchObject({ showRoute: false, routeFrom: null });
+    });
+
+    it("uses the route of links created by listed users and no route, nor a GeoPulse call, for the others", async () => {
+      const calls = await appWithGeoPulse(async () => ROUTE, ["alice"]);
+      const mine = await createAs(ADMIN);
+      expect((await patchAs(ADMIN, mine.id, { showRoute: true })).statusCode).toBe(200);
+      expect((await timeline(mine.url)).route).toEqual(ROUTE);
+      expect(calls).toHaveLength(1);
+
+      const theirs = await createAs(BOB);
+      store.update(theirs.id, { showRoute: true }); // e.g. switched on before allowedUsers was set
+      calls.length = 0;
+      expect((await timeline(theirs.url)).route).toBeNull();
+      expect(calls).toHaveLength(0);
+    });
+
+    it("lets nobody use it with an empty list, and everybody without a list", async () => {
+      await appWithGeoPulse(async () => ROUTE, []);
+      expect(((await app.inject({ url: "/api/admin/me", headers: ADMIN })).json()).geopulse).toBe(false);
+      const share = await createAs(ADMIN);
+      expect((await patchAs(ADMIN, share.id, { showRoute: true })).statusCode).toBe(403);
+
+      await appWithGeoPulse(async () => ROUTE);
+      expect(((await app.inject({ url: "/api/admin/me", headers: BOB })).json()).geopulse).toBe(true);
+      const other = await createAs(BOB);
+      expect((await patchAs(BOB, other.id, { showRoute: true })).statusCode).toBe(200);
+    });
   });
 
   it("keeps the timeline working when GeoPulse fails", async () => {

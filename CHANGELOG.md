@@ -212,7 +212,7 @@ Alle nennenswerten Änderungen an mediatimeline. Das Format folgt [Keep a Change
 - Öffentliche Foto-Timelines aus Immich-Alben: Adminseite hinter Authelia, teilbare Links mit optionalem Passwort und Ablaufdatum, Karte der Aufnahmeorte, Fotos und Videos nach Tagen (#1).
 - Container-Image auf der GitHub Container Registry, gebaut von GitHub Actions (#2).
 
-[1.2.0]: https://github.com/dertika/mediatimeline/pull/73
+[1.2.0]: https://github.com/dertika/mediatimeline/pull/77
 [1.1.1]: https://github.com/dertika/mediatimeline/pull/72
 [1.1.0]: https://github.com/dertika/mediatimeline/pull/69
 [1.0.1]: https://github.com/dertika/mediatimeline/pull/68

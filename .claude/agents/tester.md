@@ -1,6 +1,6 @@
 ---
 name: tester
-description: Tests the current change of mediatimeline: runs check, test and build, and, for changes to the UI or the API, drives the real app in a browser with Playwright against mocks and looks at screenshots. Use before opening or updating a PR. It reports honestly what passed and what only ran against mocks.
+description: "Tests the current change of mediatimeline: runs check, test and build, and, for changes to the UI or the API, drives the real app in a browser with Playwright against mocks and looks at screenshots. Use before opening or updating a PR. It reports honestly what passed and what only ran against mocks."
 tools: Read, Grep, Glob, Bash, Write, Edit
 model: inherit
 ---

@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Reviews the current change (diff against origin/main, or a PR number) for mediatimeline. Use after implementing a change and before opening or updating a PR. Read-only: it reports findings ranked by severity and changes nothing.
+description: "Reviews the current change (diff against origin/main, or a PR number) for mediatimeline. Use after implementing a change and before opening or updating a PR. Read-only: it reports findings ranked by severity and changes nothing."
 tools: Read, Grep, Glob, Bash
 model: inherit
 ---

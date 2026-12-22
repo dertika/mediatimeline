@@ -35,6 +35,10 @@ ios/                   iPhone-App (SwiftUI, iOS 17+): MediaTimelineKit (Logik + 
 deploy/                Dockerfile, Quadlet, Compose, nginx-Beispiel (mit optionalem Bild-Cache)
 ```
 
+## Agenten
+
+Zwei Projekt-Agenten in `.claude/agents/`: `reviewer` (nur lesen, prüft den Diff gegen `main` nach diesen Regeln) und `tester` (`check`/`test`/`build` und Browser-Test mit Screenshots im Scratchpad). Vor einem PR beide laufen lassen; der Tester ändert keinen Quellcode, der Reviewer nichts und postet nichts auf GitHub.
+
 ## Befehle
 
 ```sh

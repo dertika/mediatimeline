@@ -7,7 +7,10 @@ Alle nennenswerten Änderungen an mediatimeline. Das Format folgt [Keep a Change
 ### Neu
 - **Mehrere Nutzer in der Adminseite, jeder mit eigenem Immich-Key (optional).** In `admin.users` bekommt ein Nutzer (Name wie `Remote-User` bzw. aus OpenID Connect) einen eigenen Immich-API-Key, auch per Datei (`immichApiKeyFile`). Er sieht dann nur die Alben, die dieser Key sehen kann, und nur seine eigenen Links; Änderungen an Links anderer Nutzer antworten wie bei einer unbekannten Nummer (404). Die öffentlichen Timelines (Fotos, Videos, Kommentare, Linkvorschau, Startseite) laden mit dem Key des Link-Besitzers. Oben steht „eigener“ bzw. „gemeinsamer Immich-Zugang“.
 - Mit `admin.fallbackToGlobalKey: false` hat nur Zugang zu Immich, wer in `admin.users` steht; alle anderen sehen in der Adminseite „Für dein Konto ist kein Immich-Zugang eingerichtet“ (Admin-API: 403 `no_immich_access`). Wer die bisherigen Links des gemeinsamen Topfs verwalten soll, steht mit `useSharedKey: true` statt eines Keys in der Liste. Beim Start warnt das Log, wenn niemand den gemeinsamen Topf verwalten kann.
-- Ohne `admin.users` ändert sich nichts. Wer nicht eingetragen ist, arbeitet mit `immich.apiKey` und sieht den gemeinsamen Topf, in dem alle bisherigen Links bleiben (neue Spalte `owner`, Migration 11). Siehe README, „Mehrere Nutzer mit eigenem Immich-Key“.
+- Ohne `admin.users` ändert sich nichts.
+
+### Entwicklung
+- Zwei Claude-Code-Agenten im Repository (`.claude/agents/`): **reviewer** (liest die Änderung gegen `main` und prüft sie nach den Regeln aus `CLAUDE.md`, ohne etwas zu ändern) und **tester** (führt `check`, `test`, `build` und bei Oberflächen- oder API-Änderungen einen Browser-Test mit Screenshots gegen Attrappen aus und berichtet ehrlich, was nur gegen Attrappen lief). Die Anwendung ist davon nicht betroffen. Wer nicht eingetragen ist, arbeitet mit `immich.apiKey` und sieht den gemeinsamen Topf, in dem alle bisherigen Links bleiben (neue Spalte `owner`, Migration 11). Siehe README, „Mehrere Nutzer mit eigenem Immich-Key“.
 
 ## [1.1.1] – 2026-11-01
 

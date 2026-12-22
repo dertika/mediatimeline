@@ -201,6 +201,10 @@ Dieses Dokument hält fest, was in den Claude-Code-Sitzungen gebaut wurde, **war
 - Rückfall abschaltbar (`admin.fallbackToGlobalKey: false`, im selben PR): Wer nicht in `admin.users` steht, bekommt dann 403 `no_immich_access` auf allen Admin-Routen außer `/me` (dort `noAccess: true`, die Seite zeigt eine Meldung). Die Verwaltung des gemeinsamen Topfs übernimmt, wer mit `useSharedKey: true` gelistet ist. Bewusst ausdrücklich statt „Key weglassen“: Ein Tippfehler beim Schlüsselnamen darf nicht unbemerkt den globalen Key vergeben. Öffentlich laden Links des gemeinsamen Topfs weiter mit dem globalen Key. Warnung beim Start, wenn niemand den Topf verwalten kann.
 - Getestet nur gegen die Immich-Attrappe (`mockImmich.ts` kennt jetzt zusätzliche Keys mit eigener Albumsicht), nicht gegen einen Immich mit mehreren Nutzern.
 
+### Agenten Reviewer und Tester (im PR zu 1.2.0)
+- Wunsch: „zwei Actions, einen Reviewer und einen Tester“. Gemeint waren Claude-Code-Agenten (Subagenten), nicht GitHub Actions: `.claude/agents/reviewer.md` (nur lesen, Befunde nach Schwere mit Fehlerfall) und `.claude/agents/tester.md` (drei Befehle plus Browser-Test nach dem Test-Setup unten, ehrliche Trennung von Attrappen). Der Reviewer postet nichts auf GitHub, der Tester ändert keinen Quellcode.
+- Kein eigener PR und keine Versionserhöhung, weil es nur Werkzeugkonfiguration ist; sie reiste im offenen PR #77 mit, weil dessen Branch belegt war.
+
 ## Test-Setup in der Cloud-Sitzung
 
 Die E2E-Skripte und Mocks lagen im Scratchpad der Sitzung, nicht im Repo. So lassen sie sich neu bauen:

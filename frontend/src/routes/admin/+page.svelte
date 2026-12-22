@@ -6,7 +6,7 @@
   import { CHANGELOG_URL, VERSION } from "$lib/version";
 
   let albums = $state<AdminAlbum[]>([]);
-  let user = $state<{ name: string; geopulse?: boolean; via?: "header" | "oidc"; multiUser?: boolean; ownKey?: boolean } | null>(null);
+  let user = $state<{ name: string; geopulse?: boolean; via?: "header" | "oidc"; multiUser?: boolean; ownKey?: boolean; noAccess?: boolean } | null>(null);
   let status = $state<"loading" | "ready" | "unauthorized" | "noaccess" | "error">("loading");
   /** Set by the server when the admin page can also sign in with OpenID Connect. */
   let loginUrl = $state<string | null>(null);

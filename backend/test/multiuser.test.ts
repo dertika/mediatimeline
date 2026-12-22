@@ -130,6 +130,91 @@ describe("admin users with an own Immich key", () => {
   });
 });
 
+describe("with fallbackToGlobalKey off", () => {
+
+  async function startWithoutFallback(users: object[]) {
+    await app.close();
+    store = new ShareStore(":memory:");
+    const config = parseConfig({
+      immich: { url: immich.url, apiKey: API_KEY },
+      server: { trustedProxies: ["loopback"], publicBaseUrl: "https://timeline.example.com" },
+      admin: { allowedGroups: ["admins"], fallbackToGlobalKey: false, users },
+    });
+    app = await buildApp({ config, store, sessionSecret: "x".repeat(32), logger: false });
+  }
+  beforeEach(async () => {
+    await startWithoutFallback([
+      { name: "bob", immichApiKey: BOB_KEY },
+      { name: "alice", useSharedKey: true },
+    ]);
+  });
+
+  const call = (user: string, method: "GET" | "POST" | "PATCH" | "DELETE", url: string, payload?: object) =>
+    app.inject({ method, url, headers: asUser(user), payload });
+
+  it("gives an unlisted user no Immich access on any admin route but /me", async () => {
+    const shared = store.create("album-1", "alice");
+    const routes: [("GET" | "POST" | "PATCH" | "DELETE"), string, object?][] = [
+      ["GET", "/api/admin/immich/albums"],
+      ["GET", "/api/admin/immich/assets/a1/thumbnail"],
+      ["GET", "/api/admin/shares"],
+      ["POST", "/api/admin/shares", { albumId: "album-1" }],
+      ["PATCH", `/api/admin/shares/${shared.id}`, { enabled: false }],
+      ["DELETE", `/api/admin/shares/${shared.id}`],
+      ["POST", "/api/admin/cache/clear"],
+      ["GET", "/api/admin/geocode?q=rom"],
+    ];
+    for (const [method, url, payload] of routes) {
+      const res = await call("carol", method, url, payload);
+      expect([method, url, res.statusCode, res.json()]).toEqual([method, url, 403, { error: "no_immich_access" }]);
+    }
+    expect(store.get(shared.id)).toMatchObject({ enabled: true });
+    expect(store.list()).toHaveLength(1);
+  });
+
+  it("tells the admin page when there is no access", async () => {
+    const me = async (user: string) => (await call(user, "GET", "/api/admin/me")).json();
+    expect(await me("carol")).toMatchObject({ multiUser: true, noAccess: true, ownKey: false });
+    expect(await me("alice")).toMatchObject({ noAccess: false, ownKey: false });
+    expect(await me("bob")).toMatchObject({ noAccess: false, ownKey: true });
+  });
+
+  it("lets a user with useSharedKey manage the shared pool and bob his own", async () => {
+    const old = store.create("album-1", "carol"); // a link from before there were users
+    expect((await albumsOf("alice")).sort()).toEqual(["album-1", "album-2"]);
+    const listed = (await call("alice", "GET", "/api/admin/shares")).json();
+    expect(listed.map((s: { id: number }) => s.id)).toEqual([old.id]);
+    expect((await call("alice", "PATCH", `/api/admin/shares/${old.id}`, { enabled: false })).statusCode).toBe(200);
+    expect(await albumsOf("bob")).toEqual(["album-2"]);
+    expect((await call("bob", "GET", "/api/admin/shares")).json()).toEqual([]);
+  });
+
+  it("keeps serving links of the shared pool publicly with the shared key", async () => {
+    const old = store.create("album-1", "carol");
+    immich.requests.length = 0;
+    expect((await app.inject({ url: `/api/public/timeline/${old.token}` })).statusCode).toBe(200);
+    expect(new Set(immich.requests.map((r) => r.headers["x-api-key"]))).toEqual(new Set([API_KEY]));
+  });
+
+  it("warns at start when nobody can manage the shared pool", async () => {
+    const lines: string[] = [];
+    await app.close();
+    store = new ShareStore(":memory:");
+    const config = parseConfig({
+      immich: { url: immich.url, apiKey: API_KEY },
+      server: { trustedProxies: ["loopback"] },
+      admin: { allowedGroups: ["admins"], fallbackToGlobalKey: false, users: [{ name: "bob", immichApiKey: BOB_KEY }] },
+    });
+    app = await buildApp({
+      config,
+      store,
+      sessionSecret: "x".repeat(32),
+      logger: { level: "warn", stream: { write: (l: string) => lines.push(l) } },
+    });
+    expect(lines.join("\n")).toMatch(/nobody can manage them/);
+  });
+});
+
 describe("without admin.users", () => {
   it("behaves as before: everyone shares one pool", async () => {
     await app.close();

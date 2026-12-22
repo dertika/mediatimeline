@@ -80,6 +80,7 @@ describe("admin guard", () => {
       via: "header",
       multiUser: false,
       ownKey: false,
+      noAccess: false,
     });
   });
 

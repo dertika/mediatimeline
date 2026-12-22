@@ -5,13 +5,22 @@ import { z } from "zod";
 /** http is only accepted for a provider on this very machine (development, tests). */
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-/** An admin user with an Immich API key of their own: they see only the albums that key can see. */
-const AdminUserSchema = z.object({
-  // As sent in Remote-User (Authelia) or taken from the OpenID Connect token.
-  name: z.string().min(1, "admin.users[].name fehlt"),
-  // `immichApiKeyFile` is read into this by loadConfig.
-  immichApiKey: z.string().min(1, "admin.users[].immichApiKey (oder immichApiKeyFile) fehlt"),
-});
+/**
+ * An admin user: either with an Immich API key of their own (they see only the albums that key can
+ * see) or explicitly with the shared key `immich.apiKey` (they work with the shared pool of links).
+ * "Shared" has to be asked for, so that a typo in the key's name cannot hand out the shared key.
+ */
+const AdminUserSchema = z
+  .object({
+    // As sent in Remote-User (Authelia) or taken from the OpenID Connect token.
+    name: z.string().min(1, "admin.users[].name fehlt"),
+    // `immichApiKeyFile` is read into this by loadConfig.
+    immichApiKey: z.string().min(1, "admin.users[].immichApiKey darf nicht leer sein").optional(),
+    useSharedKey: z.boolean().optional(),
+  })
+  .refine((u) => (u.immichApiKey !== undefined) !== (u.useSharedKey === true), {
+    message: "admin.users[]: entweder immichApiKey (oder immichApiKeyFile) oder useSharedKey: true angeben, nicht beides und nicht keins",
+  });
 
 const OidcSchema = z.object({
   issuer: z
@@ -61,7 +70,9 @@ const ConfigSchema = z.object({
       proxySecretHeader: z.string().default("X-Proxy-Auth"),
       // Optional second way to sign in to the admin page (OpenID Connect).
       oidc: OidcSchema.optional(),
-      // Users with their own Immich key; everyone else works with `immich.apiKey`.
+      // Users with their own Immich key (or explicitly with the shared one).
+      // Everyone else works with `immich.apiKey` while fallbackToGlobalKey is on.
+      fallbackToGlobalKey: z.boolean().default(true),
       users: z
         .array(AdminUserSchema)
         .default([])

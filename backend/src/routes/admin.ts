@@ -78,6 +78,13 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
     }),
   );
 
+  // Without the fallback, an admin user who is not listed in admin.users has no Immich access.
+  // /me stays open, so that the page can say so.
+  app.addHook("onRequest", async (req, reply) => {
+    if (req.routeOptions.url === "/api/admin/me" || tenants.hasAccess(req.adminUser)) return;
+    return reply.code(403).send({ error: "no_immich_access" });
+  });
+
   const baseUrl = (req: FastifyRequest) => publicBaseUrl(config, req);
 
   const toDto = (share: Share, req: FastifyRequest) => ({
@@ -115,6 +122,7 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
     // With admin.users: whether this user works with an own Immich key (else with the shared one).
     multiUser: tenants.multiUser,
     ownKey: tenants.ownerOf(req.adminUser) !== null,
+    noAccess: !tenants.hasAccess(req.adminUser),
   }));
 
   app.get("/api/admin/immich/albums", async (req) => {

@@ -59,6 +59,11 @@ export async function buildApp(opts: BuildOptions): Promise<FastifyInstance> {
   const tenants = new Tenants({ client: immich, cache }, config, (client) =>
     new AlbumCache(client, config.cache.albumTtlSeconds * 1000, Date.now, (msg, err) => app.log.warn({ err }, msg)),
   );
+  if (!tenants.poolHasManager) {
+    app.log.warn(
+      "admin.fallbackToGlobalKey is off and no admin.users entry has useSharedKey: true: links created before admin.users stay public, but nobody can manage them",
+    );
+  }
   const geocoder = opts.geocoder ?? new Geocoder(config.geocoder.url, fetch, config.geocoder.timeoutSeconds * 1000);
   const geopulse =
     opts.geopulse !== undefined

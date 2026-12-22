@@ -16,21 +16,39 @@ export interface Tenant {
  */
 export class Tenants {
   private readonly byName = new Map<string, Tenant>();
+  /** Users listed with `useSharedKey`: they work with the shared key and its pool of links. */
+  private readonly sharedUsers = new Set<string>();
+  private readonly fallback: boolean;
 
   constructor(
     private readonly shared: Tenant,
     config: Config,
     makeCache: (client: ImmichClient) => AlbumCache,
   ) {
+    this.fallback = config.admin.fallbackToGlobalKey;
     for (const user of config.admin.users) {
+      if (user.immichApiKey === undefined) {
+        this.sharedUsers.add(user.name);
+        continue;
+      }
       const client = new ImmichClient(config.immich.url, user.immichApiKey);
       this.byName.set(user.name, { client, cache: makeCache(client) });
     }
   }
 
-  /** Whether any user has an own key; with none, the admin page behaves as before. */
+  /** Whether users are told apart; with no users and the fallback on, the admin page behaves as before. */
   get multiUser(): boolean {
-    return this.byName.size > 0;
+    return this.byName.size > 0 || this.sharedUsers.size > 0 || !this.fallback;
+  }
+
+  /** Whether somebody is able to manage the shared pool of links (an unlisted user with the fallback on, or `useSharedKey`). */
+  get poolHasManager(): boolean {
+    return this.fallback || this.sharedUsers.size > 0;
+  }
+
+  /** Whether this admin user may work with Immich at all: listed, or anybody while the fallback is on. */
+  hasAccess(user: Pick<AdminUser, "name"> | undefined): boolean {
+    return this.fallback || (!!user && (this.byName.has(user.name) || this.sharedUsers.has(user.name)));
   }
 
   /** Owner of the links an admin user creates and sees: the name with an own key, else null. */

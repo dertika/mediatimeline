@@ -48,6 +48,11 @@ admin:
   # users:
   #   - name: bob
   #     immichApiKey: "…"          # oder: immichApiKeyFile: /run/secrets/bob-immich
+  #   - name: alice
+  #     useSharedKey: true         # arbeitet mit immich.apiKey (gemeinsamer Topf); statt eines Keys
+  # Mit false hat nur Zugang zu Immich, wer in users steht; alle anderen sehen eine Meldung.
+  # Wer die alten Links (gemeinsamer Topf) verwalten soll, braucht useSharedKey: true.
+  # fallbackToGlobalKey: true
   # Optional zweiter Weg: Anmeldung über OpenID Connect (Keycloak, Authentik, Authelia als
   # OIDC-Anbieter, …), wenn kein nginx mit Authelia-Header vorgeschaltet ist.
   # Braucht server.publicBaseUrl. Rücksprungadresse beim Anbieter:

@@ -33,8 +33,25 @@ describe("config", () => {
     it("rejects duplicate names and entries without a key", () => {
       const two = [{ name: "bob", immichApiKey: "a" }, { name: "bob", immichApiKey: "b" }];
       expect(() => parseConfig({ ...base, admin: { users: two } })).toThrow(/eindeutig/);
-      expect(() => parseConfig({ ...base, admin: { users: [{ name: "bob" }] } })).toThrow(/immichApiKey/);
+      expect(() => parseConfig({ ...base, admin: { users: [{ name: "bob" }] } })).toThrow(/immichApiKey.*useSharedKey/);
+      // a typo in the key's name must not hand out the shared key
+      expect(() => parseConfig({ ...base, admin: { users: [{ name: "bob", immichApiKe: "x" }] } })).toThrow(/immichApiKey.*useSharedKey/);
+      expect(() => parseConfig({ ...base, admin: { users: [{ name: "bob", immichApiKey: "" }] } })).toThrow(/leer/);
       expect(() => parseConfig({ ...base, admin: { users: [{ immichApiKey: "x" }] } })).toThrow(/name/);
+    });
+
+    it("accepts useSharedKey, but not together with a key", () => {
+      const config = parseConfig({ ...base, admin: { users: [{ name: "alice", useSharedKey: true }] } });
+      expect(config.admin.users).toEqual([{ name: "alice", useSharedKey: true }]);
+      const both = { name: "alice", useSharedKey: true, immichApiKey: "x" };
+      expect(() => parseConfig({ ...base, admin: { users: [both] } })).toThrow(/nicht beides/);
+      expect(() => parseConfig({ ...base, admin: { users: [{ name: "alice", useSharedKey: false }] } })).toThrow(/useSharedKey/);
+    });
+
+    it("falls back to the shared key by default and the fallback can be switched off", () => {
+      expect(parseConfig(base).admin.fallbackToGlobalKey).toBe(true);
+      expect(parseConfig({ ...base, admin: { fallbackToGlobalKey: false } }).admin.fallbackToGlobalKey).toBe(false);
+      expect(() => parseConfig({ ...base, admin: { fallbackToGlobalKey: "nein" } })).toThrow(/fallbackToGlobalKey/);
     });
 
     it("reads a key from a file", () => {

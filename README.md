@@ -167,7 +167,21 @@ admin:
 
 Die Keys brauchen dieselben Rechte wie der gemeinsame Key (siehe oben). Nach Änderungen den Dienst neu starten.
 
-- **Wer nicht in `admin.users` steht**, arbeitet wie bisher mit dem gemeinsamen Key `immich.apiKey` und sieht den **gemeinsamen Topf**: alle Links, die vor dieser Funktion oder von solchen Nutzern angelegt wurden. Ein neuer Admin-Nutzer **ohne** Eintrag sieht deshalb alles, was der gemeinsame Key sieht. Wer die Trennung durchsetzen will, trägt jeden Nutzer mit eigenem Key ein.
+**Rückfall abschalten.** Mit `admin.fallbackToGlobalKey: false` bekommt ein Admin-Nutzer **nur** dann Zugang zu Immich, wenn er in `admin.users` steht. Jeder andere angemeldete Nutzer sieht in der Adminseite „Für dein Konto ist kein Immich-Zugang eingerichtet“ (die Admin-API antwortet 403 `no_immich_access`). Wer die alten Links des gemeinsamen Topfs weiter verwalten soll, steht mit `useSharedKey: true` statt eines Keys in der Liste; er arbeitet dann mit `immich.apiKey`:
+
+```yaml
+admin:
+  fallbackToGlobalKey: false
+  users:
+    - name: alice
+      useSharedKey: true          # verwaltet den gemeinsamen Topf (alle Links von vor admin.users)
+    - name: bob
+      immichApiKey: "…"           # eigener Key
+```
+
+Pro Eintrag gilt genau eines von `immichApiKey`/`immichApiKeyFile` oder `useSharedKey: true`. Das ist bewusst ausdrücklich: Ein Tippfehler im Schlüsselnamen führt zu einer Fehlermeldung beim Start und gibt nicht still den gemeinsamen Key aus. Steht niemand mit `useSharedKey` in der Liste, bleiben die alten Links öffentlich erreichbar, aber niemand kann sie ändern oder widerrufen; beim Start steht dazu eine Warnung im Log.
+
+- **Wer nicht in `admin.users` steht**, arbeitet wie bisher mit dem gemeinsamen Key `immich.apiKey` und sieht den **gemeinsamen Topf**: alle Links, die vor dieser Funktion oder von solchen Nutzern angelegt wurden. Ein neuer Admin-Nutzer **ohne** Eintrag sieht deshalb alles, was der gemeinsame Key sieht. Wer die Trennung durchsetzen will, schaltet den Rückfall ab (siehe unten) oder trägt jeden Nutzer mit eigenem Key ein.
 - Bestehende Links bleiben im gemeinsamen Topf. Bekommt jemand später einen eigenen Key, sieht er sie nicht mehr als seine.
 - Links anderer Nutzer sind für einen Nutzer nicht vorhanden: Ändern oder Widerrufen antwortet wie bei einer unbekannten Nummer (404).
 - „Cache leeren“ leert nur den Zwischenspeicher des eigenen Zugangs.

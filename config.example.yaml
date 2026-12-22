@@ -50,6 +50,7 @@ admin:
   #     immichApiKey: "…"          # oder: immichApiKeyFile: /run/secrets/bob-immich
   #   - name: alice
   #     useSharedKey: true         # arbeitet mit immich.apiKey (gemeinsamer Topf); statt eines Keys
+  #     geopulseApiKey: "…"        # optional: eigener GeoPulse-Token (oder geopulseApiKeyFile)
   # Mit false hat nur Zugang zu Immich, wer in users steht; alle anderen sehen eine Meldung.
   # Wer die alten Links (gemeinsamer Topf) verwalten soll, braucht useSharedKey: true.
   # fallbackToGlobalKey: true
@@ -99,3 +100,5 @@ geocoder:
 #   # dieser Nutzer angelegt hat; bei anderen verschwindet die Route. [] = niemand.
 #   # Nicht gesetzt = jeder Admin-Nutzer, wie bisher.
 #   allowedUsers: [christian]
+#   # Optional: eigene Tokens je Admin-Nutzer (siehe admin.users[].geopulseApiKey); dann darf
+#   # apiKey oben fehlen. allowedUsers schränkt nur den gemeinsamen Token ein.

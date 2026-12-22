@@ -3,7 +3,7 @@ import { isUnlocked, setUnlockCookie, verifyPassword } from "../auth/unlock.js";
 import { buildCaption } from "../caption.js";
 import { ImmichError, type ImmichClient } from "../immich/client.js";
 import { ALBUM_COMMENTS, type AlbumSnapshot } from "../immich/cache.js";
-import { geoPulseAllowedFor, type RouteLeg } from "../geopulse.js";
+import type { RouteLeg } from "../geopulse.js";
 import type { Place, Share } from "../store/db.js";
 import type { AppDeps } from "../app.js";
 import { forwardableHeaders, pipeUpstream } from "./proxy.js";
@@ -24,8 +24,10 @@ export async function publicRoutes(app: FastifyInstance, deps: AppDeps) {
   async function routeFor(share: Share, snapshot: AlbumSnapshot, req: FastifyRequest): Promise<RouteLeg[] | null> {
     const { assets } = snapshot;
     if (!share.showRoute || !geopulse || !config.geopulse || assets.length < 2) return null;
-    // The token opens one person's location history: only links of the allowed users may use it.
-    if (!geoPulseAllowedFor(config, share.createdBy)) return null;
+    // A token opens one person's location history: the route comes with the token of the link's
+    // creator, and a creator without one (or not allowed to use the shared one) gets none.
+    const client = geopulse.clientFor(share.createdBy);
+    if (!client) return null;
     const tripEnd = share.tripEndSameAsStart ? share.tripStart : share.tripEnd;
     // The outward journey and the way back lie outside the photos: the link can widen the range
     // (never narrow it, the route always covers the photos).
@@ -34,7 +36,7 @@ export async function publicRoutes(app: FastifyInstance, deps: AppDeps) {
     const from = share.routeFrom && share.routeFrom < first ? share.routeFrom : first;
     const to = share.routeTo && share.routeTo > last ? share.routeTo : last;
     try {
-      const route = await geopulse.route(from, to, {
+      const route = await client.route(from, to, {
         privacyRadiusMeters: config.geopulse.privacyRadiusMeters,
         privacyPoints: [share.tripStart, tripEnd].filter((p): p is Place => p !== null),
       });

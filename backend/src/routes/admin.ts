@@ -6,7 +6,6 @@ import { hashPassword } from "../auth/unlock.js";
 import { CAPTION_SOURCES } from "../caption.js";
 import type { Share } from "../store/db.js";
 import type { AppDeps } from "../app.js";
-import { geoPulseAllowedFor } from "../geopulse.js";
 import { readSession } from "../auth/oidc.js";
 import { publicBaseUrl } from "../url.js";
 import { forwardableHeaders, pipeUpstream } from "./proxy.js";
@@ -61,6 +60,12 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
     return { owner, ...tenants.forOwner(owner) };
   };
 
+  /** A link of the signed-in user's view; others (and unknown ids) are not found. */
+  const ownShare = (id: number, req: FastifyRequest) => {
+    const share = store.get(id);
+    return share && tenants.belongs(share, accessOf(req).owner) ? share : undefined;
+  };
+
   const { userHeader, groupsHeader, allowedGroups, proxySecret, proxySecretHeader, oidc } = config.admin;
   app.addHook(
     "onRequest",
@@ -90,7 +95,7 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
 
   /** GeoPulse may be used for a link if both the signed-in user and the link's creator are allowed. */
   const geopulseAllowed = (share: Share, req: FastifyRequest) =>
-    geoPulseAllowedFor(config, req.adminUser?.name) && geoPulseAllowedFor(config, share.createdBy);
+    Boolean(deps.geopulse?.can(req.adminUser?.name) && deps.geopulse.can(share.createdBy));
 
   const toDto = (share: Share, req: FastifyRequest) => ({
     id: share.id,
@@ -124,7 +129,7 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
   // Also tells the admin page which optional integrations are set up.
   app.get("/api/admin/me", async (req) => ({
     ...req.adminUser,
-    geopulse: geoPulseAllowedFor(config, req.adminUser?.name),
+    geopulse: Boolean(deps.geopulse?.can(req.adminUser?.name)),
     // With admin.users: whether this user works with an own Immich key (else with the shared one).
     multiUser: tenants.multiUser,
     ownKey: tenants.ownerOf(req.adminUser) !== null,
@@ -134,7 +139,7 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
   app.get("/api/admin/immich/albums", async (req) => {
     const { owner, client } = accessOf(req);
     const albums = await client.listAlbums();
-    const shares = store.listForOwner(owner);
+    const shares = store.list().filter((s) => tenants.belongs(s, owner));
     return albums
       .map((a) => ({
         id: a.id,
@@ -169,7 +174,7 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
     }
   });
 
-  app.get("/api/admin/shares", async (req) => store.listForOwner(accessOf(req).owner).map((s) => toDto(s, req)));
+  app.get("/api/admin/shares", async (req) => store.list().filter((s) => tenants.belongs(s, accessOf(req).owner)).map((s) => toDto(s, req)));
 
   app.post("/api/admin/shares", async (req, reply) => {
     const body = CreateShareBody.safeParse(req.body);
@@ -186,7 +191,7 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
     const body = UpdateShareBody.safeParse(req.body);
     if (!params.success || !body.success) return reply.code(400).send({ error: "invalid_body" });
     // Other owners' links look like unknown ones.
-    const existing = store.getForOwner(params.data.id, accessOf(req).owner);
+    const existing = ownShare(params.data.id, req);
     if (!existing) return reply.code(404).send({ error: "not_found" });
     // Switching the route on or setting its range needs permission; switching off and clearing is always fine.
     const usesGeoPulse = body.data.showRoute === true || Boolean(body.data.routeFrom) || Boolean(body.data.routeTo);
@@ -206,7 +211,7 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
   app.delete("/api/admin/shares/:id", async (req, reply) => {
     const params = IdParams.safeParse(req.params);
     if (!params.success) return reply.code(400).send({ error: "invalid_body" });
-    if (!store.getForOwner(params.data.id, accessOf(req).owner)) return reply.code(404).send({ error: "not_found" });
+    if (!ownShare(params.data.id, req)) return reply.code(404).send({ error: "not_found" });
     if (!store.delete(params.data.id)) return reply.code(404).send({ error: "not_found" });
     return reply.code(204).send();
   });

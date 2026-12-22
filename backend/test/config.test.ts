@@ -84,6 +84,36 @@ describe("config", () => {
     });
   });
 
+  describe("GeoPulse tokens per admin user", () => {
+    const base = { immich: { url: "https://immich.example.com", apiKey: "k" } };
+    const gp = { url: "https://gp.example.com" };
+
+    it("accepts an own token per user, with or without a shared one", () => {
+      const users = [{ name: "alice", useSharedKey: true, geopulseApiKey: "ga" }];
+      expect(parseConfig({ ...base, geopulse: { ...gp, apiKey: "t" }, admin: { users } }).admin.users[0]?.geopulseApiKey).toBe("ga");
+      expect(parseConfig({ ...base, geopulse: gp, admin: { users } }).geopulse?.apiKey).toBeUndefined();
+    });
+
+    it("still needs some token when GeoPulse is configured, and a geopulse section for an own token", () => {
+      expect(() => parseConfig({ ...base, geopulse: gp })).toThrow(/geopulse.apiKey fehlt/);
+      const users = [{ name: "alice", useSharedKey: true, geopulseApiKey: "ga" }];
+      expect(() => parseConfig({ ...base, admin: { users } })).toThrow(/braucht den Abschnitt geopulse/);
+    });
+
+    it("reads a token from a file", () => {
+      const dir = mkdtempSync(join(tmpdir(), "mt-"));
+      const path = join(dir, "config.yaml");
+      writeFileSync(join(dir, "ga"), "from-secret\n");
+      writeFileSync(
+        path,
+        `immich:\n  url: https://a.example\n  apiKey: k\ngeopulse:\n  url: https://gp.example.com\nadmin:\n  users:\n    - name: alice\n      useSharedKey: true\n      geopulseApiKeyFile: ${join(dir, "ga")}\n`,
+      );
+      expect(loadConfig({ MEDIATIMELINE_CONFIG: path }).admin.users[0]?.geopulseApiKey).toBe("from-secret");
+      writeFileSync(path, `immich:\n  url: https://a.example\n  apiKey: k\ngeopulse:\n  url: https://gp.example.com\nadmin:\n  users:\n    - name: alice\n      useSharedKey: true\n      geopulseApiKeyFile: ${join(dir, "fehlt")}\n`);
+      expect(() => loadConfig({ MEDIATIMELINE_CONFIG: path })).toThrow(/nicht lesbar/);
+    });
+  });
+
   it("fails with a readable message when required values are missing", () => {
     expect(() => parseConfig({ immich: { url: "nope" } })).toThrow(/immich\.url[\s\S]*immich\.apiKey/);
   });

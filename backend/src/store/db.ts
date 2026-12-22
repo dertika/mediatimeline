@@ -205,17 +205,6 @@ export class ShareStore {
     return (rows as unknown as ShareRow[]).map(fromRow);
   }
 
-  /** The links of one owner (null = shared). */
-  listForOwner(owner: string | null): Share[] {
-    return this.list().filter((s) => s.owner === owner);
-  }
-
-  /** A link only if it belongs to this owner; other owners' ids look like unknown ones. */
-  getForOwner(id: number, owner: string | null): Share | undefined {
-    const share = this.get(id);
-    return share && share.owner === owner ? share : undefined;
-  }
-
   get(id: number): Share | undefined {
     const row = this.db.prepare("SELECT * FROM shares WHERE id = ?").get(id);
     return row ? fromRow(row as unknown as ShareRow) : undefined;

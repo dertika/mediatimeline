@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
@@ -8,6 +11,10 @@ import { API_KEY, startMockImmich } from "./mockImmich.js";
 // bob has an Immich key of his own that sees only album-2; alice and everyone else use the shared key.
 const BOB_KEY = "bob-key";
 const asUser = (name: string) => ({ "remote-user": name, "remote-groups": "admins" });
+
+const INDEX = `<!doctype html><html><head><title>mediatimeline</title></head><body>app</body></html>`;
+const staticDir = mkdtempSync(join(tmpdir(), "mt-static-"));
+writeFileSync(join(staticDir, "index.html"), INDEX);
 
 let immich: Awaited<ReturnType<typeof startMockImmich>>;
 let app: FastifyInstance;
@@ -25,7 +32,7 @@ beforeEach(async () => {
   store = new ShareStore(":memory:");
   const config = parseConfig({
     immich: { url: immich.url, apiKey: API_KEY },
-    server: { trustedProxies: ["loopback"], publicBaseUrl: "https://timeline.example.com" },
+    server: { trustedProxies: ["loopback"], publicBaseUrl: "https://timeline.example.com", staticDir },
     admin: { allowedGroups: ["admins"], users: [{ name: "bob", immichApiKey: BOB_KEY }] },
   });
   app = await buildApp({ config, store, sessionSecret: "x".repeat(32), logger: false });
@@ -110,6 +117,52 @@ describe("admin users with an own Immich key", () => {
     immich.requests.length = 0;
     expect((await app.inject({ url: `/api/public/timeline/${shared.url.split("/t/")[1]}` })).statusCode).toBe(200);
     expect(new Set(immich.requests.map((r) => r.headers["x-api-key"]))).toEqual(new Set([API_KEY]));
+  });
+
+  it("treats a link of a user without an own key (any more) as part of the shared pool", async () => {
+    const orphan = store.create("album-1", "dave", "dave"); // dave was removed from admin.users
+    expect((await app.inject({ url: "/api/admin/shares", headers: asUser("bob") })).json()).toEqual([]);
+    const listed = (await app.inject({ url: "/api/admin/shares", headers: asUser("alice") })).json();
+    expect(listed.map((s: { id: number }) => s.id)).toEqual([orphan.id]);
+    // still served by the shared key publicly, and somebody can revoke it
+    expect((await app.inject({ url: `/api/public/timeline/${orphan.token}` })).statusCode).toBe(200);
+    const off = await app.inject({ method: "PATCH", url: `/api/admin/shares/${orphan.id}`, headers: asUser("alice"), payload: { enabled: false } });
+    expect(off.statusCode).toBe(200);
+    expect((await app.inject({ method: "DELETE", url: `/api/admin/shares/${orphan.id}`, headers: asUser("bob") })).statusCode).toBe(404);
+  });
+
+  it("fetches the admin thumbnails with the key of the signed-in user", async () => {
+    immich.requests.length = 0;
+    expect((await app.inject({ url: "/api/admin/immich/assets/b1/thumbnail", headers: asUser("bob") })).statusCode).toBe(200);
+    expect((await app.inject({ url: "/api/admin/immich/assets/b1/thumbnail", headers: asUser("alice") })).statusCode).toBe(200);
+    expect(keysUsedFor("/api/assets/b1/thumbnail")).toEqual([BOB_KEY, API_KEY]);
+  });
+
+  it("keeps a password link of an own-key user locked and serves it with that key once unlocked", async () => {
+    const mine = (await create("bob", "album-2")).json();
+    const token = mine.url.split("/t/")[1];
+    const set = await app.inject({ method: "PATCH", url: `/api/admin/shares/${mine.id}`, headers: asUser("bob"), payload: { password: "geheim" } });
+    expect(set.statusCode).toBe(200);
+    immich.requests.length = 0;
+
+    const locked = await app.inject({ url: `/api/public/timeline/${token}/status` });
+    expect(locked.json()).toEqual({ state: "password", title: "Privat" });
+    expect((await app.inject({ url: `/api/public/timeline/${token}/assets/b1/thumbnail` })).statusCode).toBe(401);
+
+    const unlock = await app.inject({ method: "POST", url: `/api/public/timeline/${token}/unlock`, payload: { password: "geheim" } });
+    const cookies = { mt_unlock: unlock.cookies.find((c) => c.name === "mt_unlock")!.value };
+    expect((await app.inject({ url: `/api/public/timeline/${token}/status`, cookies })).json()).toMatchObject({ state: "ok", cover: "b1" });
+    expect((await app.inject({ url: `/api/public/timeline/${token}/assets/b1/thumbnail`, cookies })).statusCode).toBe(200);
+    expect(new Set(immich.requests.map((r) => r.headers["x-api-key"]))).toEqual(new Set([BOB_KEY]));
+  });
+
+  it("builds the link preview with the key of the link's owner", async () => {
+    const mine = (await create("bob", "album-2")).json();
+    immich.requests.length = 0;
+    const res = await app.inject({ url: `/t/${mine.url.split("/t/")[1]}` });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain("Privat");
+    expect(new Set(immich.requests.map((r) => r.headers["x-api-key"]))).toEqual(new Set([BOB_KEY]));
   });
 
   it("clears only the caches of the signed-in user's own access", async () => {

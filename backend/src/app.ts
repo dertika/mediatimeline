@@ -7,7 +7,7 @@ import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyServerOptions } from "fastify";
 import type { Config } from "./config.js";
 import { Geocoder } from "./geocoder.js";
-import { GeoPulseClient } from "./geopulse.js";
+import { GeoPulseAccess, type GeoPulseClient } from "./geopulse.js";
 import { AlbumCache } from "./immich/cache.js";
 import { Tenants } from "./immich/tenants.js";
 import { ImmichClient, ImmichError } from "./immich/client.js";
@@ -26,7 +26,7 @@ export interface AppDeps {
   tenants: Tenants;
   geocoder: Geocoder;
   /** Only when `geopulse` is configured. */
-  geopulse: GeoPulseClient | null;
+  geopulse: GeoPulseAccess | null;
 }
 
 export interface BuildOptions {
@@ -67,10 +67,9 @@ export async function buildApp(opts: BuildOptions): Promise<FastifyInstance> {
   const geocoder = opts.geocoder ?? new Geocoder(config.geocoder.url, fetch, config.geocoder.timeoutSeconds * 1000);
   const geopulse =
     opts.geopulse !== undefined
-      ? opts.geopulse
-      : config.geopulse
-        ? new GeoPulseClient(config.geopulse.url, config.geopulse.apiKey, config.cache.albumTtlSeconds * 1000)
-        : null;
+      ? // A given client (tests) stands in for the shared token.
+        opts.geopulse && new GeoPulseAccess(opts.geopulse, new Map(), config.geopulse?.allowedUsers)
+      : GeoPulseAccess.fromConfig(config, config.cache.albumTtlSeconds * 1000);
   const deps: AppDeps = { config, store, immich, cache, tenants, geocoder, geopulse };
 
   // JSON and HTML only in practice: images and videos are not compressible types.

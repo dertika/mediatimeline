@@ -6,16 +6,10 @@ import { describe, expect, it } from "vitest";
 import { ShareStore } from "../src/store/db.js";
 
 describe("share store owners", () => {
-  it("gives links an owner, null for the shared key, and lists them apart", () => {
+  it("stores the owner of a link, null for the shared key", () => {
     const store = new ShareStore(":memory:");
-    const shared = store.create("a", "alice");
-    const bobs = store.create("b", "bob", "bob");
-    expect(shared.owner).toBeNull();
-    expect(store.listForOwner(null).map((s) => s.id)).toEqual([shared.id]);
-    expect(store.listForOwner("bob").map((s) => s.id)).toEqual([bobs.id]);
-    expect(store.getForOwner(bobs.id, "bob")?.id).toBe(bobs.id);
-    expect(store.getForOwner(bobs.id, null)).toBeUndefined();
-    expect(store.getForOwner(bobs.id, "carol")).toBeUndefined();
+    expect(store.create("a", "alice").owner).toBeNull();
+    expect(store.create("b", "bob", "bob").owner).toBe("bob");
     store.close();
   });
 

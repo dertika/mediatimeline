@@ -17,6 +17,8 @@ const AdminUserSchema = z
     // `immichApiKeyFile` is read into this by loadConfig.
     immichApiKey: z.string().min(1, "admin.users[].immichApiKey darf nicht leer sein").optional(),
     useSharedKey: z.boolean().optional(),
+    // GeoPulse token of this user (`geopulseApiKeyFile` is read into it by loadConfig); independent of the Immich key.
+    geopulseApiKey: z.string().min(1, "admin.users[].geopulseApiKey darf nicht leer sein").optional(),
   })
   .refine((u) => (u.immichApiKey !== undefined) !== (u.useSharedKey === true), {
     message: "admin.users[]: entweder immichApiKey (oder immichApiKeyFile) oder useSharedKey: true angeben, nicht beides und nicht keins",
@@ -99,7 +101,8 @@ const ConfigSchema = z.object({
   geopulse: z
     .object({
       url: z.url().transform((u) => u.replace(/\/+$/, "").replace(/\/api(\/v1)?$/, "")),
-      apiKey: z.string().min(1, "geopulse.apiKey fehlt"),
+      // The shared token; optional when every user that uses GeoPulse has a `geopulseApiKey` of their own.
+      apiKey: z.string().min(1, "geopulse.apiKey darf nicht leer sein").optional(),
       // Leaves out the route this close to the start and end of a trip (e.g. home).
       privacyRadiusMeters: z.number().int().min(0).default(1000),
       // Admin users (name as in Remote-User) whose links may use the route; the token gives
@@ -120,6 +123,18 @@ export function parseConfig(raw: unknown): Config {
       .map((i) => `  - ${i.path.join(".") || "(root)"}: ${i.message}`)
       .join("\n");
     throw new Error(`Ungültige Konfiguration:\n${issues}`);
+  }
+  const gp = result.data.geopulse;
+  const ownGeoPulseKeys = result.data.admin.users.some((u) => u.geopulseApiKey !== undefined);
+  if (gp && gp.apiKey === undefined && !ownGeoPulseKeys) {
+    throw new Error(
+      "Ungültige Konfiguration:\n  - geopulse.apiKey fehlt (oder mindestens ein admin.users[].geopulseApiKey)",
+    );
+  }
+  if (!gp && ownGeoPulseKeys) {
+    throw new Error(
+      "Ungültige Konfiguration:\n  - admin.users[].geopulseApiKey braucht den Abschnitt geopulse mit der url",
+    );
   }
   if (result.data.admin.oidc && !result.data.server.publicBaseUrl) {
     throw new Error(
@@ -177,6 +192,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   if (Array.isArray(raw.admin?.users)) {
     for (const user of raw.admin.users) {
+      if (user && typeof user === "object" && user.geopulseApiKeyFile && !user.geopulseApiKey) {
+        try {
+          user.geopulseApiKey = readFileSync(String(user.geopulseApiKeyFile), "utf8").trim();
+        } catch {
+          throw new Error(`admin.users: Datei ${user.geopulseApiKeyFile} (geopulseApiKeyFile von ${user.name}) nicht lesbar`);
+        }
+      }
       if (user && typeof user === "object" && user.immichApiKeyFile && !user.immichApiKey) {
         try {
           user.immichApiKey = readFileSync(String(user.immichApiKeyFile), "utf8").trim();

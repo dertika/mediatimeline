@@ -61,8 +61,13 @@ export class Tenants {
     return (owner !== null && this.byName.get(owner)) || this.shared;
   }
 
-  /** Whether this owner still has an own key (a link of a removed user is served by the shared key). */
-  has(owner: string): boolean {
-    return this.byName.has(owner);
+  /**
+   * Whether a link belongs to this owner's admin view. A link whose owner has no own key any more
+   * (the user was removed from `admin.users`, or now uses the shared key) is served by the shared
+   * key publicly, so it also belongs to the shared pool: somebody has to be able to revoke it.
+   */
+  belongs(share: { owner: string | null }, owner: string | null): boolean {
+    if (owner !== null) return share.owner === owner;
+    return share.owner === null || !this.byName.has(share.owner);
   }
 }

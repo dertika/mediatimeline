@@ -21,6 +21,99 @@ describe("config", () => {
     expect(() => parseConfig({ ...base, geocoder: { timeoutSeconds: 61 } })).toThrow();
   });
 
+  describe("admin users with an own Immich key", () => {
+    const base = { immich: { url: "https://immich.example.com", apiKey: "k" } };
+
+    it("has none by default and accepts a list", () => {
+      expect(parseConfig(base).admin.users).toEqual([]);
+      const config = parseConfig({ ...base, admin: { users: [{ name: "bob", immichApiKey: "bk" }] } });
+      expect(config.admin.users).toEqual([{ name: "bob", immichApiKey: "bk" }]);
+    });
+
+    it("rejects duplicate names and entries without a key", () => {
+      const two = [{ name: "bob", immichApiKey: "a" }, { name: "bob", immichApiKey: "b" }];
+      expect(() => parseConfig({ ...base, admin: { users: two } })).toThrow(/eindeutig/);
+      expect(() => parseConfig({ ...base, admin: { users: [{ name: "bob" }] } })).toThrow(/immichApiKey.*useSharedKey/);
+      // a typo in the key's name must not hand out the shared key
+      expect(() => parseConfig({ ...base, admin: { users: [{ name: "bob", immichApiKe: "x" }] } })).toThrow(/immichApiKey.*useSharedKey/);
+      expect(() => parseConfig({ ...base, admin: { users: [{ name: "bob", immichApiKey: "" }] } })).toThrow(/leer/);
+      expect(() => parseConfig({ ...base, admin: { users: [{ immichApiKey: "x" }] } })).toThrow(/name/);
+    });
+
+    it("accepts useSharedKey, but not together with a key", () => {
+      const config = parseConfig({ ...base, admin: { users: [{ name: "alice", useSharedKey: true }] } });
+      expect(config.admin.users).toEqual([{ name: "alice", useSharedKey: true }]);
+      const both = { name: "alice", useSharedKey: true, immichApiKey: "x" };
+      expect(() => parseConfig({ ...base, admin: { users: [both] } })).toThrow(/nicht beides/);
+      expect(() => parseConfig({ ...base, admin: { users: [{ name: "alice", useSharedKey: false }] } })).toThrow(/useSharedKey/);
+    });
+
+    it("falls back to the shared key by default and the fallback can be switched off", () => {
+      expect(parseConfig(base).admin.fallbackToGlobalKey).toBe(true);
+      expect(parseConfig({ ...base, admin: { fallbackToGlobalKey: false } }).admin.fallbackToGlobalKey).toBe(false);
+      expect(() => parseConfig({ ...base, admin: { fallbackToGlobalKey: "nein" } })).toThrow(/fallbackToGlobalKey/);
+    });
+
+    it("reads a key from a file", () => {
+      const dir = mkdtempSync(join(tmpdir(), "mt-"));
+      const path = join(dir, "config.yaml");
+      writeFileSync(join(dir, "bob-key"), "from-secret\n");
+      writeFileSync(
+        path,
+        `immich:\n  url: https://a.example\n  apiKey: k\nadmin:\n  users:\n    - name: bob\n      immichApiKeyFile: ${join(dir, "bob-key")}\n`,
+      );
+      expect(loadConfig({ MEDIATIMELINE_CONFIG: path }).admin.users).toEqual([{ name: "bob", immichApiKey: "from-secret" }]);
+
+      writeFileSync(path, `immich:\n  url: https://a.example\n  apiKey: k\nadmin:\n  users:\n    - name: bob\n      immichApiKeyFile: ${join(dir, "fehlt")}\n`);
+      expect(() => loadConfig({ MEDIATIMELINE_CONFIG: path })).toThrow(/nicht lesbar/);
+    });
+  });
+
+  describe("geopulse.allowedUsers", () => {
+    const base = { immich: { url: "https://immich.example.com", apiKey: "k" } };
+    const gp = { url: "https://gp.example.com", apiKey: "t" };
+
+    it("is not set by default (every admin user may use GeoPulse) and may be empty (nobody)", () => {
+      expect(parseConfig({ ...base, geopulse: gp }).geopulse?.allowedUsers).toBeUndefined();
+      expect(parseConfig({ ...base, geopulse: { ...gp, allowedUsers: [] } }).geopulse?.allowedUsers).toEqual([]);
+      expect(parseConfig({ ...base, geopulse: { ...gp, allowedUsers: ["christian"] } }).geopulse?.allowedUsers).toEqual(["christian"]);
+    });
+
+    it("rejects empty names", () => {
+      expect(() => parseConfig({ ...base, geopulse: { ...gp, allowedUsers: [""] } })).toThrow(/allowedUsers/);
+    });
+  });
+
+  describe("GeoPulse tokens per admin user", () => {
+    const base = { immich: { url: "https://immich.example.com", apiKey: "k" } };
+    const gp = { url: "https://gp.example.com" };
+
+    it("accepts an own token per user, with or without a shared one", () => {
+      const users = [{ name: "alice", useSharedKey: true, geopulseApiKey: "ga" }];
+      expect(parseConfig({ ...base, geopulse: { ...gp, apiKey: "t" }, admin: { users } }).admin.users[0]?.geopulseApiKey).toBe("ga");
+      expect(parseConfig({ ...base, geopulse: gp, admin: { users } }).geopulse?.apiKey).toBeUndefined();
+    });
+
+    it("still needs some token when GeoPulse is configured, and a geopulse section for an own token", () => {
+      expect(() => parseConfig({ ...base, geopulse: gp })).toThrow(/geopulse.apiKey fehlt/);
+      const users = [{ name: "alice", useSharedKey: true, geopulseApiKey: "ga" }];
+      expect(() => parseConfig({ ...base, admin: { users } })).toThrow(/braucht den Abschnitt geopulse/);
+    });
+
+    it("reads a token from a file", () => {
+      const dir = mkdtempSync(join(tmpdir(), "mt-"));
+      const path = join(dir, "config.yaml");
+      writeFileSync(join(dir, "ga"), "from-secret\n");
+      writeFileSync(
+        path,
+        `immich:\n  url: https://a.example\n  apiKey: k\ngeopulse:\n  url: https://gp.example.com\nadmin:\n  users:\n    - name: alice\n      useSharedKey: true\n      geopulseApiKeyFile: ${join(dir, "ga")}\n`,
+      );
+      expect(loadConfig({ MEDIATIMELINE_CONFIG: path }).admin.users[0]?.geopulseApiKey).toBe("from-secret");
+      writeFileSync(path, `immich:\n  url: https://a.example\n  apiKey: k\ngeopulse:\n  url: https://gp.example.com\nadmin:\n  users:\n    - name: alice\n      useSharedKey: true\n      geopulseApiKeyFile: ${join(dir, "fehlt")}\n`);
+      expect(() => loadConfig({ MEDIATIMELINE_CONFIG: path })).toThrow(/nicht lesbar/);
+    });
+  });
+
   it("fails with a readable message when required values are missing", () => {
     expect(() => parseConfig({ immich: { url: "nope" } })).toThrow(/immich\.url[\s\S]*immich\.apiKey/);
   });

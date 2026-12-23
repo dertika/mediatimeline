@@ -2,6 +2,20 @@
 
 Alle nennenswerten Änderungen an mediatimeline. Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die Versionsnummern [Semantic Versioning](https://semver.org/lang/de/). Die Versionen bis 0.6.0 wurden nachträglich aus den Pull Requests zusammengestellt.
 
+## [1.2.0] – 2026-11-01
+
+### Neu
+- **Mehrere Nutzer in der Adminseite, jeder mit eigenem Immich-Key (optional).** In `admin.users` bekommt ein Nutzer (Name wie `Remote-User` bzw. aus OpenID Connect) einen eigenen Immich-API-Key, auch per Datei (`immichApiKeyFile`). Er sieht dann nur die Alben, die dieser Key sehen kann, und nur seine eigenen Links; Änderungen an Links anderer Nutzer antworten wie bei einer unbekannten Nummer (404). Die öffentlichen Timelines (Fotos, Videos, Kommentare, Linkvorschau, Startseite) laden mit dem Key des Link-Besitzers. Oben steht „eigener“ bzw. „gemeinsamer Immich-Zugang“.
+- Mit `admin.fallbackToGlobalKey: false` hat nur Zugang zu Immich, wer in `admin.users` steht; alle anderen sehen in der Adminseite „Für dein Konto ist kein Immich-Zugang eingerichtet“ (Admin-API: 403 `no_immich_access`). Wer die bisherigen Links des gemeinsamen Topfs verwalten soll, steht mit `useSharedKey: true` statt eines Keys in der Liste. Beim Start warnt das Log, wenn niemand den gemeinsamen Topf verwalten kann.
+- **GeoPulse nur für ausgewählte Nutzer:** Mit `geopulse.allowedUsers: [christian]` (Name wie `Remote-User`) nutzen nur Links, die ein erlaubter Nutzer angelegt hat, die GeoPulse-Route; für alle anderen fehlt die Einstellung in der Adminseite (die Admin-API antwortet beim Einschalten mit 403 `geopulse_not_allowed`), und bei bestehenden Links anderer Nutzer verschwindet die Route, ohne dass GeoPulse angefragt wird. Ohne die Einstellung ändert sich nichts.
+- **Eigener GeoPulse-Token je Nutzer:** In `admin.users` kann ein Eintrag zusätzlich `geopulseApiKey` (oder `geopulseApiKeyFile`) haben. Die Route eines Links kommt dann mit dem Token seines Erstellers, nie mit dem eines anderen. `geopulse.allowedUsers` schränkt nur noch den gemeinsamen Token ein; wer einen eigenen hat, darf für seine Links immer. `geopulse.apiKey` ist jetzt optional, wenn jeder GeoPulse-Nutzer einen eigenen Token hat.
+- Links eines Nutzers, der aus `admin.users` entfernt wurde (oder jetzt `useSharedKey` nutzt), gehören zum gemeinsamen Topf und lassen sich dort widerrufen; öffentlich laden sie mit dem gemeinsamen Key.
+- Wer nicht eingetragen ist, arbeitet mit `immich.apiKey` und sieht den gemeinsamen Topf, in dem alle bisherigen Links bleiben (neue Spalte `owner`, Migration 11). Ohne `admin.users` ändert sich nichts. Siehe README, „Mehrere Nutzer mit eigenem Immich-Key“.
+
+### Entwicklung
+- Zwei Claude-Code-Agenten im Repository (`.claude/agents/`): **reviewer** (liest die Änderung gegen `main` und prüft sie nach den Regeln aus `CLAUDE.md`, ohne etwas zu ändern) und **tester** (führt `check`, `test`, `build` und bei Oberflächen- oder API-Änderungen einen Browser-Test mit Screenshots gegen Attrappen aus und berichtet ehrlich, was nur gegen Attrappen lief). Die Anwendung ist davon nicht betroffen.
+- Der iOS-Test in der CI ist abgeschaltet (Workflow `ios.yml` entfernt): Die macOS-Aufträge wurden ohne Runner abgebrochen und machten jeden Pull Request rot, der `backend/src/**` berührt. Die iOS-App und ihre Tests sind unverändert; die Tests laufen nur noch von Hand auf einem Mac (siehe `ios/README.md`).
+
 ## [1.1.1] – 2026-11-01
 
 ### Geändert
@@ -206,6 +220,7 @@ Alle nennenswerten Änderungen an mediatimeline. Das Format folgt [Keep a Change
 - Öffentliche Foto-Timelines aus Immich-Alben: Adminseite hinter Authelia, teilbare Links mit optionalem Passwort und Ablaufdatum, Karte der Aufnahmeorte, Fotos und Videos nach Tagen (#1).
 - Container-Image auf der GitHub Container Registry, gebaut von GitHub Actions (#2).
 
+[1.2.0]: https://github.com/dertika/mediatimeline/pull/77
 [1.1.1]: https://github.com/dertika/mediatimeline/pull/72
 [1.1.0]: https://github.com/dertika/mediatimeline/pull/69
 [1.0.1]: https://github.com/dertika/mediatimeline/pull/68

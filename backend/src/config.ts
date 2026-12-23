@@ -5,6 +5,25 @@ import { z } from "zod";
 /** http is only accepted for a provider on this very machine (development, tests). */
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
+/**
+ * An admin user: either with an Immich API key of their own (they see only the albums that key can
+ * see) or explicitly with the shared key `immich.apiKey` (they work with the shared pool of links).
+ * "Shared" has to be asked for, so that a typo in the key's name cannot hand out the shared key.
+ */
+const AdminUserSchema = z
+  .object({
+    // As sent in Remote-User (Authelia) or taken from the OpenID Connect token.
+    name: z.string().min(1, "admin.users[].name fehlt"),
+    // `immichApiKeyFile` is read into this by loadConfig.
+    immichApiKey: z.string().min(1, "admin.users[].immichApiKey darf nicht leer sein").optional(),
+    useSharedKey: z.boolean().optional(),
+    // GeoPulse token of this user (`geopulseApiKeyFile` is read into it by loadConfig); independent of the Immich key.
+    geopulseApiKey: z.string().min(1, "admin.users[].geopulseApiKey darf nicht leer sein").optional(),
+  })
+  .refine((u) => (u.immichApiKey !== undefined) !== (u.useSharedKey === true), {
+    message: "admin.users[]: entweder immichApiKey (oder immichApiKeyFile) oder useSharedKey: true angeben, nicht beides und nicht keins",
+  });
+
 const OidcSchema = z.object({
   issuer: z
     .url()
@@ -53,6 +72,13 @@ const ConfigSchema = z.object({
       proxySecretHeader: z.string().default("X-Proxy-Auth"),
       // Optional second way to sign in to the admin page (OpenID Connect).
       oidc: OidcSchema.optional(),
+      // Users with their own Immich key (or explicitly with the shared one).
+      // Everyone else works with `immich.apiKey` while fallbackToGlobalKey is on.
+      fallbackToGlobalKey: z.boolean().default(true),
+      users: z
+        .array(AdminUserSchema)
+        .default([])
+        .refine((users) => new Set(users.map((u) => u.name)).size === users.length, "admin.users: Namen müssen eindeutig sein"),
     })
     .prefault({}),
   cache: z
@@ -75,9 +101,13 @@ const ConfigSchema = z.object({
   geopulse: z
     .object({
       url: z.url().transform((u) => u.replace(/\/+$/, "").replace(/\/api(\/v1)?$/, "")),
-      apiKey: z.string().min(1, "geopulse.apiKey fehlt"),
+      // The shared token; optional when every user that uses GeoPulse has a `geopulseApiKey` of their own.
+      apiKey: z.string().min(1, "geopulse.apiKey darf nicht leer sein").optional(),
       // Leaves out the route this close to the start and end of a trip (e.g. home).
       privacyRadiusMeters: z.number().int().min(0).default(1000),
+      // Admin users (name as in Remote-User) whose links may use the route; the token gives
+      // access to one person's location history. Not set = every admin user, as before.
+      allowedUsers: z.array(z.string().min(1, "geopulse.allowedUsers: Name darf nicht leer sein")).optional(),
     })
     .optional(),
 });
@@ -93,6 +123,18 @@ export function parseConfig(raw: unknown): Config {
       .map((i) => `  - ${i.path.join(".") || "(root)"}: ${i.message}`)
       .join("\n");
     throw new Error(`Ungültige Konfiguration:\n${issues}`);
+  }
+  const gp = result.data.geopulse;
+  const ownGeoPulseKeys = result.data.admin.users.some((u) => u.geopulseApiKey !== undefined);
+  if (gp && gp.apiKey === undefined && !ownGeoPulseKeys) {
+    throw new Error(
+      "Ungültige Konfiguration:\n  - geopulse.apiKey fehlt (oder mindestens ein admin.users[].geopulseApiKey)",
+    );
+  }
+  if (!gp && ownGeoPulseKeys) {
+    throw new Error(
+      "Ungültige Konfiguration:\n  - admin.users[].geopulseApiKey braucht den Abschnitt geopulse mit der url",
+    );
   }
   if (result.data.admin.oidc && !result.data.server.publicBaseUrl) {
     throw new Error(
@@ -147,6 +189,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       raw.admin.proxySecret = readFileSync(env.MEDIATIMELINE_PROXY_SECRET_FILE, "utf8").trim();
     }
     if (env.MEDIATIMELINE_PROXY_SECRET) raw.admin.proxySecret = env.MEDIATIMELINE_PROXY_SECRET;
+  }
+  if (Array.isArray(raw.admin?.users)) {
+    for (const user of raw.admin.users) {
+      if (user && typeof user === "object" && user.geopulseApiKeyFile && !user.geopulseApiKey) {
+        try {
+          user.geopulseApiKey = readFileSync(String(user.geopulseApiKeyFile), "utf8").trim();
+        } catch {
+          throw new Error(`admin.users: Datei ${user.geopulseApiKeyFile} (geopulseApiKeyFile von ${user.name}) nicht lesbar`);
+        }
+      }
+      if (user && typeof user === "object" && user.immichApiKeyFile && !user.immichApiKey) {
+        try {
+          user.immichApiKey = readFileSync(String(user.immichApiKeyFile), "utf8").trim();
+        } catch {
+          throw new Error(`admin.users: Datei ${user.immichApiKeyFile} (immichApiKeyFile von ${user.name}) nicht lesbar`);
+        }
+      }
+    }
   }
   if (raw.admin?.oidc) {
     if (env.MEDIATIMELINE_OIDC_CLIENT_SECRET_FILE) {

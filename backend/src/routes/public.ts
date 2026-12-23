@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { isUnlocked, setUnlockCookie, verifyPassword } from "../auth/unlock.js";
 import { buildCaption } from "../caption.js";
-import { ImmichError } from "../immich/client.js";
+import { ImmichError, type ImmichClient } from "../immich/client.js";
 import { ALBUM_COMMENTS, type AlbumSnapshot } from "../immich/cache.js";
 import type { RouteLeg } from "../geopulse.js";
 import type { Place, Share } from "../store/db.js";
@@ -18,12 +18,16 @@ interface Resolved {
 }
 
 export async function publicRoutes(app: FastifyInstance, deps: AppDeps) {
-  const { store, cache, immich, config, geopulse } = deps;
+  const { store, tenants, config, geopulse } = deps;
 
   /** The real route from GeoPulse, if switched on for the link; the timeline works without it. */
   async function routeFor(share: Share, snapshot: AlbumSnapshot, req: FastifyRequest): Promise<RouteLeg[] | null> {
     const { assets } = snapshot;
     if (!share.showRoute || !geopulse || !config.geopulse || assets.length < 2) return null;
+    // A token opens one person's location history: the route comes with the token of the link's
+    // creator, and a creator without one (or not allowed to use the shared one) gets none.
+    const client = geopulse.clientFor(share.createdBy);
+    if (!client) return null;
     const tripEnd = share.tripEndSameAsStart ? share.tripStart : share.tripEnd;
     // The outward journey and the way back lie outside the photos: the link can widen the range
     // (never narrow it, the route always covers the photos).
@@ -32,7 +36,7 @@ export async function publicRoutes(app: FastifyInstance, deps: AppDeps) {
     const from = share.routeFrom && share.routeFrom < first ? share.routeFrom : first;
     const to = share.routeTo && share.routeTo > last ? share.routeTo : last;
     try {
-      const route = await geopulse.route(from, to, {
+      const route = await client.route(from, to, {
         privacyRadiusMeters: config.geopulse.privacyRadiusMeters,
         privacyPoints: [share.tripStart, tripEnd].filter((p): p is Place => p !== null),
       });
@@ -46,7 +50,7 @@ export async function publicRoutes(app: FastifyInstance, deps: AppDeps) {
 
   async function loadSnapshot(share: Share, reply: FastifyReply) {
     try {
-      return await cache.get(share.albumId);
+      return await tenants.forOwner(share.owner).cache.get(share.albumId);
     } catch (err) {
       if (err instanceof ImmichError && (err.status === 404 || err.status === 400)) {
         reply.code(404).send({ error: "not_found" });
@@ -144,7 +148,7 @@ export async function publicRoutes(app: FastifyInstance, deps: AppDeps) {
     if (isExpired(share)) return { state: "expired" };
     let snapshot: AlbumSnapshot;
     try {
-      snapshot = await cache.get(share.albumId);
+      snapshot = await tenants.forOwner(share.owner).cache.get(share.albumId);
     } catch (err) {
       if (err instanceof ImmichError && (err.status === 404 || err.status === 400)) return { state: "notfound" };
       throw err;
@@ -191,14 +195,14 @@ export async function publicRoutes(app: FastifyInstance, deps: AppDeps) {
   const mediaRoute = async (
     req: FastifyRequest<{ Params: { token: string; assetId: string } }>,
     reply: FastifyReply,
-    fetchMedia: (assetId: string) => Promise<Response>,
+    fetchMedia: (assetId: string, client: ImmichClient) => Promise<Response>,
   ) => {
     const r = await resolve(req.params.token, req, reply, { revealTitle: false });
     if (!r) return reply;
     if (!r.snapshot.assetIds.has(req.params.assetId)) {
       return reply.code(404).send({ error: "not_found" });
     }
-    const upstream = await fetchMedia(req.params.assetId);
+    const upstream = await fetchMedia(req.params.assetId, tenants.forOwner(r.share.owner).client);
     const cacheControl = r.share.passwordHash
       ? "private, max-age=3600"
       : "public, max-age=86400";
@@ -209,13 +213,13 @@ export async function publicRoutes(app: FastifyInstance, deps: AppDeps) {
     app.get<{ Params: { token: string; assetId: string } }>(
       `/api/public/timeline/:token/assets/:assetId/${size}`,
       (req, reply) =>
-        mediaRoute(req, reply, (id) => immich.thumbnail(id, size, forwardableHeaders(req))),
+        mediaRoute(req, reply, (id, client) => client.thumbnail(id, size, forwardableHeaders(req))),
     );
   }
 
   app.get<{ Params: { token: string; assetId: string } }>(
     "/api/public/timeline/:token/assets/:assetId/video",
     (req, reply) =>
-      mediaRoute(req, reply, (id) => immich.videoPlayback(id, forwardableHeaders(req))),
+      mediaRoute(req, reply, (id, client) => client.videoPlayback(id, forwardableHeaders(req))),
   );
 }

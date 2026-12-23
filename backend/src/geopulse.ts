@@ -1,3 +1,4 @@
+import type { Config } from "./config.js";
 import type { Place } from "./store/db.js";
 
 /**
@@ -218,5 +219,42 @@ export class GeoPulseClient {
     });
     if (!res.ok) throw new GeoPulseHttpError(res.status, path.split("?")[0]!);
     return unwrap<T>(await res.json());
+  }
+}
+
+/**
+ * Which GeoPulse token opens a user's location history. The token belongs to a person, so the
+ * route of a link comes from the token of the link's creator: an own `geopulseApiKey`, else the
+ * shared `geopulse.apiKey`, which `geopulse.allowedUsers` can restrict (not set = every admin user).
+ */
+export class GeoPulseAccess {
+  constructor(
+    private readonly shared: GeoPulseClient | null,
+    private readonly own: ReadonlyMap<string, GeoPulseClient>,
+    private readonly allowedUsers: readonly string[] | undefined,
+  ) {}
+
+  static fromConfig(config: Config, ttlMs: number): GeoPulseAccess | null {
+    const gp = config.geopulse;
+    if (!gp) return null;
+    const shared = gp.apiKey !== undefined ? new GeoPulseClient(gp.url, gp.apiKey, ttlMs) : null;
+    const own = new Map<string, GeoPulseClient>();
+    for (const user of config.admin.users) {
+      if (user.geopulseApiKey !== undefined) own.set(user.name, new GeoPulseClient(gp.url, user.geopulseApiKey, ttlMs));
+    }
+    return new GeoPulseAccess(shared, own, gp.allowedUsers);
+  }
+
+  /** The client with this user's token, or null if the user may not use GeoPulse (a link without creator never may with a list set). */
+  clientFor(name: string | null | undefined): GeoPulseClient | null {
+    const own = name != null ? this.own.get(name) : undefined;
+    if (own) return own;
+    if (!this.shared) return null;
+    if (this.allowedUsers === undefined) return this.shared;
+    return name != null && this.allowedUsers.includes(name) ? this.shared : null;
+  }
+
+  can(name: string | null | undefined): boolean {
+    return this.clientFor(name) !== null;
   }
 }

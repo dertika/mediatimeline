@@ -6,8 +6,8 @@
   import { CHANGELOG_URL, VERSION } from "$lib/version";
 
   let albums = $state<AdminAlbum[]>([]);
-  let user = $state<{ name: string; geopulse?: boolean; via?: "header" | "oidc" } | null>(null);
-  let status = $state<"loading" | "ready" | "unauthorized" | "error">("loading");
+  let user = $state<{ name: string; geopulse?: boolean; via?: "header" | "oidc"; multiUser?: boolean; ownKey?: boolean; noAccess?: boolean } | null>(null);
+  let status = $state<"loading" | "ready" | "unauthorized" | "noaccess" | "error">("loading");
   /** Set by the server when the admin page can also sign in with OpenID Connect. */
   let loginUrl = $state<string | null>(null);
   /** Result of a sign-in that went wrong, from ?login=… of the return address. */
@@ -28,6 +28,12 @@
         status = "unauthorized";
         // Behind Authelia, a reload leads to the login (an expired session lands here as a 401).
         if (!loginUrl) reloadForLogin();
+        return;
+      }
+      if (albumsRes.status === 403 && (await albumsRes.clone().json().catch(() => null))?.error === "no_immich_access") {
+        // Signed in, but admin.users has no Immich access for this account.
+        user = await meRes.json();
+        status = "noaccess";
         return;
       }
       if (!albumsRes.ok) throw new Error(String(albumsRes.status));
@@ -95,6 +101,11 @@
     {#if user}
       <span class="muted who">
         Angemeldet als <strong>{user.name}</strong>
+        {#if user.multiUser && !user.noAccess}
+          <span class="access" title={user.ownKey ? "Du siehst die Alben deines eigenen Immich-Zugangs." : "Du arbeitest mit dem gemeinsamen Immich-Zugang."}>
+            · {user.ownKey ? "eigener Immich-Zugang" : "gemeinsamer Immich-Zugang"}
+          </span>
+        {/if}
         {#if user.via === "oidc"}<button onclick={logout}>Abmelden</button>{/if}
       </span>
     {/if}
@@ -117,6 +128,8 @@
   {:else if status === "unauthorized"}
     <p class="error">Kein Zugriff. Bitte über Authelia anmelden.</p>
     <button onclick={() => location.reload()}>Neu laden</button>
+  {:else if status === "noaccess"}
+    <p class="error">Für dein Konto ist kein Immich-Zugang eingerichtet. Bitte den Administrator fragen.</p>
   {:else if status === "error"}
     <p class="error">Alben konnten nicht geladen werden. Ist Immich erreichbar und der API-Key gültig? Oder ist die Verbindung unterbrochen?</p>
     <button onclick={load}>Erneut versuchen</button>
@@ -164,7 +177,7 @@
             {#each album.shares as share (share.id)}
               <ShareEditor
                 {share}
-                geopulse={user?.geopulse ?? false}
+                geopulse={share.geopulseAllowed ?? user?.geopulse ?? false}
                 onchange={(updated) => replaceShare(album, updated)}
                 ondelete={(id) => removeShare(album, id)}
               />

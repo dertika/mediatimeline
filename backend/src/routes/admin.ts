@@ -52,7 +52,19 @@ const GeocodeQuery = z.object({ q: z.string().trim().min(2).max(100) });
 const IdParams = z.object({ id: z.coerce.number().int().positive() });
 
 export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
-  const { store, immich, cache, config, geocoder } = deps;
+  const { store, tenants, config, geocoder } = deps;
+
+  /** The Immich access and link owner of the signed-in admin user. */
+  const accessOf = (req: FastifyRequest) => {
+    const owner = tenants.ownerOf(req.adminUser);
+    return { owner, ...tenants.forOwner(owner) };
+  };
+
+  /** A link of the signed-in user's view; others (and unknown ids) are not found. */
+  const ownShare = (id: number, req: FastifyRequest) => {
+    const share = store.get(id);
+    return share && tenants.belongs(share, accessOf(req).owner) ? share : undefined;
+  };
 
   const { userHeader, groupsHeader, allowedGroups, proxySecret, proxySecretHeader, oidc } = config.admin;
   app.addHook(
@@ -72,7 +84,18 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
     }),
   );
 
+  // Without the fallback, an admin user who is not listed in admin.users has no Immich access.
+  // /me stays open, so that the page can say so.
+  app.addHook("onRequest", async (req, reply) => {
+    if (req.routeOptions.url === "/api/admin/me" || tenants.hasAccess(req.adminUser)) return;
+    return reply.code(403).send({ error: "no_immich_access" });
+  });
+
   const baseUrl = (req: FastifyRequest) => publicBaseUrl(config, req);
+
+  /** GeoPulse may be used for a link if both the signed-in user and the link's creator are allowed. */
+  const geopulseAllowed = (share: Share, req: FastifyRequest) =>
+    Boolean(deps.geopulse?.can(req.adminUser?.name) && deps.geopulse.can(share.createdBy));
 
   const toDto = (share: Share, req: FastifyRequest) => ({
     id: share.id,
@@ -92,6 +115,7 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
     tripEnd: share.tripEnd,
     tripEndSameAsStart: share.tripEndSameAsStart,
     showRoute: share.showRoute,
+    geopulseAllowed: geopulseAllowed(share, req),
     accent: share.accent,
     photoClickTour: share.photoClickTour,
     highlightMinLikes: share.highlightMinLikes,
@@ -103,11 +127,19 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
   });
 
   // Also tells the admin page which optional integrations are set up.
-  app.get("/api/admin/me", async (req) => ({ ...req.adminUser, geopulse: Boolean(config.geopulse) }));
+  app.get("/api/admin/me", async (req) => ({
+    ...req.adminUser,
+    geopulse: Boolean(deps.geopulse?.can(req.adminUser?.name)),
+    // With admin.users: whether this user works with an own Immich key (else with the shared one).
+    multiUser: tenants.multiUser,
+    ownKey: tenants.ownerOf(req.adminUser) !== null,
+    noAccess: !tenants.hasAccess(req.adminUser),
+  }));
 
   app.get("/api/admin/immich/albums", async (req) => {
-    const albums = await immich.listAlbums();
-    const shares = store.list();
+    const { owner, client } = accessOf(req);
+    const albums = await client.listAlbums();
+    const shares = store.list().filter((s) => tenants.belongs(s, owner));
     return albums
       .map((a) => ({
         id: a.id,
@@ -125,7 +157,7 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
   app.get<{ Params: { assetId: string } }>(
     "/api/admin/immich/assets/:assetId/thumbnail",
     async (req, reply) => {
-      const upstream = await immich.thumbnail(req.params.assetId, "thumbnail", forwardableHeaders(req));
+      const upstream = await accessOf(req).client.thumbnail(req.params.assetId, "thumbnail", forwardableHeaders(req));
       return pipeUpstream(reply, upstream, "private, max-age=3600");
     },
   );
@@ -142,14 +174,15 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
     }
   });
 
-  app.get("/api/admin/shares", async (req) => store.list().map((s) => toDto(s, req)));
+  app.get("/api/admin/shares", async (req) => store.list().filter((s) => tenants.belongs(s, accessOf(req).owner)).map((s) => toDto(s, req)));
 
   app.post("/api/admin/shares", async (req, reply) => {
     const body = CreateShareBody.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "invalid_body" });
     // Verifies the album exists and that the API key can read it.
-    await immich.getAlbum(body.data.albumId);
-    const share = store.create(body.data.albumId, req.adminUser?.name ?? null);
+    const { owner, client } = accessOf(req);
+    await client.getAlbum(body.data.albumId);
+    const share = store.create(body.data.albumId, req.adminUser?.name ?? null, owner);
     return reply.code(201).send(toDto(share, req));
   });
 
@@ -157,6 +190,12 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
     const params = IdParams.safeParse(req.params);
     const body = UpdateShareBody.safeParse(req.body);
     if (!params.success || !body.success) return reply.code(400).send({ error: "invalid_body" });
+    // Other owners' links look like unknown ones.
+    const existing = ownShare(params.data.id, req);
+    if (!existing) return reply.code(404).send({ error: "not_found" });
+    // Switching the route on or setting its range needs permission; switching off and clearing is always fine.
+    const usesGeoPulse = body.data.showRoute === true || Boolean(body.data.routeFrom) || Boolean(body.data.routeTo);
+    if (usesGeoPulse && !geopulseAllowed(existing, req)) return reply.code(403).send({ error: "geopulse_not_allowed" });
     const { password, ...rest } = body.data;
     const updated = store.update(params.data.id, {
       ...rest,
@@ -172,12 +211,13 @@ export async function adminRoutes(app: FastifyInstance, deps: AppDeps) {
   app.delete("/api/admin/shares/:id", async (req, reply) => {
     const params = IdParams.safeParse(req.params);
     if (!params.success) return reply.code(400).send({ error: "invalid_body" });
+    if (!ownShare(params.data.id, req)) return reply.code(404).send({ error: "not_found" });
     if (!store.delete(params.data.id)) return reply.code(404).send({ error: "not_found" });
     return reply.code(204).send();
   });
 
-  app.post("/api/admin/cache/clear", async () => {
-    cache.invalidate();
+  app.post("/api/admin/cache/clear", async (req) => {
+    accessOf(req).cache.invalidate();
     return { ok: true };
   });
 }

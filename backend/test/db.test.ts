@@ -5,6 +5,28 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ShareStore } from "../src/store/db.js";
 
+describe("share store owners", () => {
+  it("stores the owner of a link, null for the shared key", () => {
+    const store = new ShareStore(":memory:");
+    expect(store.create("a", "alice").owner).toBeNull();
+    expect(store.create("b", "bob", "bob").owner).toBe("bob");
+    store.close();
+  });
+
+  it("puts links that existed before into the shared pool", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "mt-db-")), "mediatimeline.db");
+    new ShareStore(path).close();
+    const db = new DatabaseSync(path);
+    db.exec(`INSERT INTO shares (immich_album_id, token, enabled, password_version, created_at, created_by)
+               VALUES ('album-1', 'old', 1, 0, '2026-01-01T00:00:00Z', 'alice');
+             ALTER TABLE shares DROP COLUMN owner; PRAGMA user_version = 10;`);
+    db.close();
+    const store = new ShareStore(path);
+    expect(store.getByToken("old")).toMatchObject({ owner: null, createdBy: "alice" });
+    store.close();
+  });
+});
+
 describe("share store migrations", () => {
   it("upgrades a version 2 database with the tour defaults", () => {
     const path = join(mkdtempSync(join(tmpdir(), "mt-db-")), "mediatimeline.db");

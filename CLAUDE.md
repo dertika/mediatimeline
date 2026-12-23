@@ -9,8 +9,8 @@ Der ausführliche Verlauf mit allen Versionen, Gründen, Stolperfallen und dem T
 ```
 backend/src/
   app.ts               Fastify-App, Plugins (cookie, rate-limit, compress, static)
-  config.ts            YAML + ENV (zod); optional: geocoder, geopulse
-  immich/client.ts     Immich-API; immich/cache.ts AlbumCache (TTL + stale-while-revalidate)
+  config.ts            YAML + ENV (zod); optional: geocoder, geopulse, admin.users (eigene Immich-Keys)
+  immich/client.ts     Immich-API; immich/cache.ts AlbumCache (TTL + stale-while-revalidate); immich/tenants.ts Zugang je Link-Besitzer
   geopulse.ts          GeoPulse-Client (API 1.x und v2), buildRoute (Fahrten, Datenschutzradius, Douglas-Peucker)
   geocoder.ts          Photon-Ortssuche für die Adminseite
   routes/public.ts     /api/public/timeline/:token (+ Medien-Proxy, Passwort, route)
@@ -35,14 +35,19 @@ ios/                   iPhone-App (SwiftUI, iOS 17+): MediaTimelineKit (Logik + 
 deploy/                Dockerfile, Quadlet, Compose, nginx-Beispiel (mit optionalem Bild-Cache)
 ```
 
+## Agenten
+
+Zwei Projekt-Agenten in `.claude/agents/`: `reviewer` (nur lesen, prüft den Diff gegen `main` nach diesen Regeln) und `tester` (`check`/`test`/`build` und Browser-Test mit Screenshots im Scratchpad). Vor einem PR beide laufen lassen; der Tester ändert keinen Quellcode, der Reviewer nichts und postet nichts auf GitHub.
+
 ## Befehle
 
 ```sh
 npm run check   # svelte-check + tsc
 npm test        # Vitest Backend + Frontend
 npm run build   # Frontend + Backend
-# iOS: kein Swift in der Sitzung. Build + Tests nur über .github/workflows/ios.yml (macOS),
-# Screenshots landen verkleinert auf dem Branch ci/ios-screenshots (git fetch).
+# iOS: kein Swift in der Sitzung. Die CI-Prüfung (früher .github/workflows/ios.yml) ist seit 1.2.0
+# abgeschaltet; Swift-Tests nur noch auf einem Mac: swift test --package-path ios/MediaTimelineKit,
+# UI-Tests in Xcode (ios/README.md). Der Branch ci/ios-screenshots ist ein Überbleibsel.
 ```
 
 ## Arbeitsweise mit dem Nutzer
@@ -74,6 +79,8 @@ npm run build   # Frontend + Backend
 - Beim Springen zu einem Foto **kein grüner Rahmen** (0.8.1).
 - Ortskarte der Tour (Karte mit Kartenpause beim Ortswechsel) ist pro Link abschaltbar, Standard an. Der Ortsname am Foto bleibt immer; Tageskarten sowie Start und Ziel der Reise behalten ihre Karten.
 - Startseite zeigt nur Timelines, die dieses Gerät selbst gemerkt hat (`visited.ts`, localStorage, höchstens 30, kein Abgleich zwischen Geräten). Passwort-Links ohne Entsperren nie mit Vorschaubild; Gültigkeit über `/api/public/timeline/:token/status`.
+- Mehrere Admin-Nutzer (`admin.users`, 1.2.0): Jeder Link hat einen Besitzer (`shares.owner`, `NULL` = gemeinsamer Topf des globalen Keys); Adminseite und öffentliche Timelines nutzen den Immich-Key des **Besitzers** (`immich/tenants.ts`), nie des Anfragenden. Wer nicht in `admin.users` steht, nutzt den globalen Key (Rückfall, Stabilität), außer `admin.fallbackToGlobalKey: false`: dann 403 `no_immich_access` auf den Admin-Routen (außer `/me`), und `useSharedKey: true` (ausdrücklich, kein „Key weglassen“) verwaltet den gemeinsamen Topf. Fremde Links: 404.
+- GeoPulse einschränkbar (`geopulse.allowedUsers`): Der Token öffnet den Standortverlauf einer Person. Die Route gilt für Links, deren **Ersteller** erlaubt ist (Standard ohne Liste: alle, Stabilität); Einschalten braucht auch den erlaubten Anfragenden (403 `geopulse_not_allowed`), Ausschalten immer. Bei nicht erlaubtem Ersteller wird GeoPulse gar nicht angefragt. Eigene Tokens: `admin.users[].geopulseApiKey`; die Route kommt immer mit dem Token des **Erstellers** (`GeoPulseAccess`), `allowedUsers` beschränkt nur den gemeinsamen Token. Links eines entfernten Nutzers fallen in den gemeinsamen Topf (`Tenants.belongs`).
 - Akzentfarbe pro Link nur aus der **kuratierten Liste** (`backend/src/accent.ts` und `frontend/src/lib/accents.ts`, gleiche IDs, Test prüft Gleichstand und Kontrast), keine freie Farbwahl. Standard Waldgrün, die Adminseite bleibt grün. Neue Farben nur ans Ende anhängen.
 - Admin-Header gelten nur von `trustedProxies` **und**, wenn `admin.proxySecret` gesetzt ist, mit passendem `X-Proxy-Auth` von nginx (1.1.0, Befund H1: rootless Podman verschleiert die Client-Adresse). Optional wegen Stabilitätszusage; `trustedProxies` nicht auf loopback verkleinern empfehlen.
 - Adminseite: Der **Authelia-Header bleibt der Standardweg**. OpenID Connect (`admin.oidc`) ist optional, standardmäßig aus und für andere Umgebungen gedacht; Gruppen wie bei Authelia (`allowedGroups`). Läuft in einer echten Umgebung eines Bekannten des Nutzers (Stand 1.0.0); die automatischen Tests nutzen weiter eine Attrappe (`backend/test/mockOidc.ts`).

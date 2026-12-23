@@ -92,13 +92,13 @@ export function injectPreview(indexHtml: string, p: LinkPreview): string {
 }
 
 export async function previewRoutes(app: FastifyInstance, deps: AppDeps, indexHtml: string) {
-  const { store, cache, config } = deps;
+  const { store, tenants, config } = deps;
 
   async function previewFor(token: string, req: FastifyRequest, assetId?: string): Promise<LinkPreview | null> {
     const share = store.getByToken(token);
     if (!share || !share.enabled || isExpired(share)) return null;
     try {
-      return buildPreview(share, await cache.get(share.albumId), publicBaseUrl(config, req), assetId);
+      return buildPreview(share, await tenants.forOwner(share.owner).cache.get(share.albumId), publicBaseUrl(config, req), assetId);
     } catch (err) {
       // The preview is a nicety; the page itself reports Immich errors.
       req.log.warn({ err }, "link preview unavailable");

@@ -33,7 +33,7 @@ Pro Link optional: **Passwortschutz**, **Ablaufdatum**, eigener Titel, deaktivie
 - **Alle Kommentare anzeigen**: Kommentare aus Immich (mit Namen und Datum) unter jedem Bild, Kommentare zum Album unter der Überschrift
 - **Akzentfarbe**: Farbe der geteilten Timeline aus einer kuratierten Liste (Waldgrün, Ozeanblau, Fjordtürkis, Terrakotta, Aubergine), jeweils mit eigener Variante für den Dunkelmodus und lesbarer Schrift (WCAG AA). Die Adminseite selbst bleibt grün.
 - **Reiseroute**: Start und Ziel der Reise (z. B. Flughafen oder Zuhause), optional als Rundreise mit Ziel = Start. Sie erscheinen auf der Karte und in der Tour als eigene Stationen ohne Fotos. Die Ortssuche mit Autovervollständigung nutzt [Photon](https://photon.komoot.io) (OpenStreetMap, weltweit), einstellbar unter `geocoder.url`. Der öffentliche Dienst ist zeitweise langsam; das Backend wartet deshalb bis zu 15 Sekunden (`geocoder.timeoutSeconds`, 1 bis 60), und die Adminseite zeigt „Suche dauert länger …“. Für dauerhaft schnelle Antworten kann `geocoder.url` auf einen eigenen Photon-Server zeigen.
-- **Echte Route aus GeoPulse** (optional): Ist [GeoPulse](https://github.com/tess1o/geopulse) angebunden (`geopulse` in der Konfiguration), zeigen Karte und Tour statt gerader Linien die aufgezeichnete Strecke zwischen erstem und letztem Foto, nach Verkehrsmittel eingefärbt (Auto, Zug, Schiff, Flug, zu Fuß …). In der Tour fährt der Punkt die Strecke ab. Nur Wege unterwegs werden gezeigt, nicht das Hin und Her an einem Ort. Mit den optionalen Feldern „Route ab“ (Hinreise) und „Route bis“ (Rückreise) pro Link kommen die Fahrten vom Start der Reise bzw. zum Ziel dazu, nur im eingestellten Zeitraum; die Tour fährt sie ab. Rund um Start und Ziel der Reise wird die Route abgeschnitten (`geopulse.privacyRadiusMeters`, Standard 1 km). Der API-Token bleibt im Backend. Funktioniert mit GeoPulse 1.x (Pfade wie in v1.39) und der kommenden v2; die passende Schnittstelle wird automatisch erkannt.
+- **Echte Route aus GeoPulse** (optional): Ist [GeoPulse](https://github.com/tess1o/geopulse) angebunden (`geopulse` in der Konfiguration), zeigen Karte und Tour statt gerader Linien die aufgezeichnete Strecke zwischen erstem und letztem Foto, nach Verkehrsmittel eingefärbt (Auto, Zug, Schiff, Flug, zu Fuß …). In der Tour fährt der Punkt die Strecke ab. Nur Wege unterwegs werden gezeigt, nicht das Hin und Her an einem Ort. Mit den optionalen Feldern „Route ab“ (Hinreise) und „Route bis“ (Rückreise) pro Link kommen die Fahrten vom Start der Reise bzw. zum Ziel dazu, nur im eingestellten Zeitraum; die Tour fährt sie ab. Rund um Start und Ziel der Reise wird die Route abgeschnitten (`geopulse.privacyRadiusMeters`, Standard 1 km). Der API-Token bleibt im Backend. Mit mehreren Admin-Nutzern lässt sich GeoPulse auf bestimmte Nutzer beschränken (`geopulse.allowedUsers: [christian]`, Name wie `Remote-User`), denn der Token öffnet den Standortverlauf einer Person: Nur Links, die ein erlaubter Nutzer angelegt hat, zeigen die Route; die Einstellung fehlt für alle anderen, und bei bestehenden Links anderer Nutzer verschwindet die Route (die Einstellung am Link bleibt gespeichert, wird aber nicht verwendet). `[]` sperrt alle, ohne die Einstellung darf jeder Admin-Nutzer GeoPulse nutzen. **Eigene Tokens:** Jeder Nutzer kann in `admin.users` einen eigenen `geopulseApiKey` (oder `geopulseApiKeyFile`) bekommen, auch zusammen mit `useSharedKey: true`; seine Links zeigen dann seine eigene Route. Die Route eines Links kommt immer mit dem Token seines **Erstellers**, nie mit dem des Nutzers, der sie einschaltet. `allowedUsers` schränkt nur den gemeinsamen Token (`geopulse.apiKey`) ein; wer einen eigenen Token hat, darf für seine Links immer. `geopulse.apiKey` darf fehlen, wenn jeder GeoPulse-Nutzer einen eigenen Token hat. Funktioniert mit GeoPulse 1.x (Pfade wie in v1.39) und der kommenden v2; die passende Schnittstelle wird automatisch erkannt.
 
 ```
 Browser ──> nginx ──(auth_request /admin, /api/admin)──> Authelia
@@ -153,6 +153,41 @@ Neue Version veröffentlichen: Version in den `package.json` und im Changelog er
 ### Immich-API-Key
 
 In Immich unter *Kontoeinstellungen → API-Schlüssel* einen Key mit den Rechten `album.read`, `asset.read` und `asset.view` anlegen. Für Kommentare zusätzlich `activity.read` – fehlt es, funktioniert die Timeline weiterhin, nur ohne Kommentare (Warnung im Log). Statt in `config.yaml` kann der Key auch als Podman-Secret übergeben werden (siehe Kommentare in `deploy/mediatimeline.container`).
+
+### Mehrere Nutzer mit eigenem Immich-Key (optional)
+
+Standardmäßig arbeiten alle Admin-Nutzer mit dem einen Key aus `immich.apiKey` und sehen dieselben Alben und Links. Mit `admin.users` bekommt ein Nutzer einen **eigenen** Immich-Key: Er sieht in der Adminseite nur die Alben, die dieser Key sehen kann (Immich liefert zu einem Key nur die Alben seines Immich-Nutzers), und nur seine eigenen Links. Auch seine geteilten Timelines laden die Fotos mit seinem Key, nie mit dem eines anderen.
+
+```yaml
+admin:
+  users:
+    - name: bob                       # genau wie Remote-User (Authelia) bzw. der Name aus OpenID Connect
+      immichApiKey: "…"               # oder: immichApiKeyFile: /run/secrets/bob-immich
+```
+
+Die Keys brauchen dieselben Rechte wie der gemeinsame Key (siehe oben). Nach Änderungen den Dienst neu starten.
+
+**Rückfall abschalten.** Mit `admin.fallbackToGlobalKey: false` bekommt ein Admin-Nutzer **nur** dann Zugang zu Immich, wenn er in `admin.users` steht. Jeder andere angemeldete Nutzer sieht in der Adminseite „Für dein Konto ist kein Immich-Zugang eingerichtet“ (die Admin-API antwortet 403 `no_immich_access`). Wer die alten Links des gemeinsamen Topfs weiter verwalten soll, steht mit `useSharedKey: true` statt eines Keys in der Liste; er arbeitet dann mit `immich.apiKey`:
+
+```yaml
+admin:
+  fallbackToGlobalKey: false
+  users:
+    - name: alice
+      useSharedKey: true          # verwaltet den gemeinsamen Topf (alle Links von vor admin.users)
+    - name: bob
+      immichApiKey: "…"           # eigener Key
+```
+
+Pro Eintrag gilt genau eines von `immichApiKey`/`immichApiKeyFile` oder `useSharedKey: true`. Das ist bewusst ausdrücklich: Ein Tippfehler im Schlüsselnamen führt zu einer Fehlermeldung beim Start und gibt nicht still den gemeinsamen Key aus. Steht niemand mit `useSharedKey` in der Liste, bleiben die alten Links öffentlich erreichbar, aber niemand kann sie ändern oder widerrufen; beim Start steht dazu eine Warnung im Log.
+
+- **Wer nicht in `admin.users` steht**, arbeitet wie bisher mit dem gemeinsamen Key `immich.apiKey` und sieht den **gemeinsamen Topf**: alle Links, die vor dieser Funktion oder von solchen Nutzern angelegt wurden. Ein neuer Admin-Nutzer **ohne** Eintrag sieht deshalb alles, was der gemeinsame Key sieht. Wer die Trennung durchsetzen will, schaltet den Rückfall ab (siehe unten) oder trägt jeden Nutzer mit eigenem Key ein.
+- Bestehende Links bleiben im gemeinsamen Topf. Bekommt jemand später einen eigenen Key, sieht er sie nicht mehr als seine.
+- Links anderer Nutzer sind für einen Nutzer nicht vorhanden: Ändern oder Widerrufen antwortet wie bei einer unbekannten Nummer (404).
+- „Cache leeren“ leert nur den Zwischenspeicher des eigenen Zugangs.
+- **Namen müssen genau stimmen:** `admin.users[].name` und `geopulse.allowedUsers` vergleichen mit dem Namen aus `Remote-User` (Authelia) bzw. aus dem OIDC-Token (`admin.oidc.usernameClaim`, sonst E-Mail oder Subject) und achten auf Groß- und Kleinschreibung. Weicht der OIDC-Name ab, passt der Eintrag nicht: Der Nutzer arbeitet dann mit dem gemeinsamen Key, und GeoPulse fehlt für seine Links (der sichere Fehlschlag).
+- **Nutzer entfernen:** Streichst du einen Nutzer aus `admin.users` (oder gibst ihm `useSharedKey`), gehören seine bisherigen Links zum gemeinsamen Topf. Öffentlich laden sie mit dem gemeinsamen Key (ob der das Album sieht, entscheidet Immich), und wer den gemeinsamen Topf verwaltet, kann sie ändern oder widerrufen.
+- Alben, die jemand **mit** dem Immich-Nutzer teilt, erscheinen in dessen Liste (das entscheidet Immich, nicht mediatimeline).
 
 ## Authelia & nginx
 

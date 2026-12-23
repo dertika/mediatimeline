@@ -47,6 +47,8 @@ export interface Share {
   routeFrom: string | null;
   /** GeoPulse route up to this moment (ISO), e.g. the way back; null = up to the last photo. */
   routeTo: string | null;
+  /** Admin user with an own Immich key who owns the link; null = shared (the global key). */
+  owner: string | null;
   createdAt: string;
   createdBy: string | null;
 }
@@ -75,6 +77,7 @@ interface ShareRow {
   tour_place_cards: number;
   route_from: string | null;
   route_to: string | null;
+  owner: string | null;
   created_at: string;
   created_by: string | null;
 }
@@ -108,6 +111,7 @@ const MIGRATIONS = [
   `ALTER TABLE shares ADD COLUMN tour_place_cards INTEGER NOT NULL DEFAULT 1;`,
   `ALTER TABLE shares ADD COLUMN route_from TEXT;
    ALTER TABLE shares ADD COLUMN route_to TEXT;`,
+  `ALTER TABLE shares ADD COLUMN owner TEXT;`,
 ];
 
 const placeFromJson = (json: string | null): Place | null => (json ? (JSON.parse(json) as Place) : null);
@@ -137,6 +141,7 @@ function fromRow(r: ShareRow): Share {
     tourPlaceCards: r.tour_place_cards === 1,
     routeFrom: r.route_from,
     routeTo: r.route_to,
+    owner: r.owner,
     createdAt: r.created_at,
     createdBy: r.created_by,
   };
@@ -210,12 +215,12 @@ export class ShareStore {
     return row ? fromRow(row as unknown as ShareRow) : undefined;
   }
 
-  create(albumId: string, createdBy: string | null): Share {
+  create(albumId: string, createdBy: string | null, owner: string | null = null): Share {
     const res = this.db
       .prepare(
-        "INSERT INTO shares (immich_album_id, token, created_at, created_by) VALUES (?, ?, ?, ?)",
+        "INSERT INTO shares (immich_album_id, token, created_at, created_by, owner) VALUES (?, ?, ?, ?, ?)",
       )
-      .run(albumId, generateToken(), new Date().toISOString(), createdBy);
+      .run(albumId, generateToken(), new Date().toISOString(), createdBy, owner);
     return this.get(Number(res.lastInsertRowid))!;
   }
 

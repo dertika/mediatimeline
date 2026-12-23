@@ -91,6 +91,8 @@ export interface ShareDto {
   tripEnd: Place | null;
   tripEndSameAsStart: boolean;
   showRoute: boolean;
+  /** Whether GeoPulse may be used for this link (by this user, created by an allowed user). */
+  geopulseAllowed?: boolean;
   accent: string;
   photoClickTour: boolean;
   highlightMinLikes: number;

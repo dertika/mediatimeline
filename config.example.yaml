@@ -42,6 +42,18 @@ admin:
   # MEDIATIMELINE_PROXY_SECRET_FILE statt hier im Klartext.
   # proxySecret: "…"
   # proxySecretHeader: X-Proxy-Auth
+  # Optional: Nutzer mit eigenem Immich-Key. Sie sehen nur die Alben und Links dieses Keys.
+  # Alle anderen arbeiten weiter mit immich.apiKey (gemeinsamer Topf, wie bisher).
+  # name = Remote-User (Authelia) bzw. Name aus OpenID Connect, genau so geschrieben.
+  # users:
+  #   - name: bob
+  #     immichApiKey: "…"          # oder: immichApiKeyFile: /run/secrets/bob-immich
+  #   - name: alice
+  #     useSharedKey: true         # arbeitet mit immich.apiKey (gemeinsamer Topf); statt eines Keys
+  #     geopulseApiKey: "…"        # optional: eigener GeoPulse-Token (oder geopulseApiKeyFile)
+  # Mit false hat nur Zugang zu Immich, wer in users steht; alle anderen sehen eine Meldung.
+  # Wer die alten Links (gemeinsamer Topf) verwalten soll, braucht useSharedKey: true.
+  # fallbackToGlobalKey: true
   # Optional zweiter Weg: Anmeldung über OpenID Connect (Keycloak, Authentik, Authelia als
   # OIDC-Anbieter, …), wenn kein nginx mit Authelia-Header vorgeschaltet ist.
   # Braucht server.publicBaseUrl. Rücksprungadresse beim Anbieter:
@@ -83,3 +95,10 @@ geocoder:
 #   apiKey: "..."
 #   # So weit um Start und Ziel der Reise (z. B. Zuhause) wird die Route abgeschnitten
 #   privacyRadiusMeters: 1000
+#   # Der Token öffnet den Standortverlauf einer Person. Mit mehreren Admin-Nutzern kann man
+#   # GeoPulse auf bestimmte Nutzer beschränken (Name wie Remote-User). Gilt für Links, die
+#   # dieser Nutzer angelegt hat; bei anderen verschwindet die Route. [] = niemand.
+#   # Nicht gesetzt = jeder Admin-Nutzer, wie bisher.
+#   allowedUsers: [christian]
+#   # Optional: eigene Tokens je Admin-Nutzer (siehe admin.users[].geopulseApiKey); dann darf
+#   # apiKey oben fehlen. allowedUsers schränkt nur den gemeinsamen Token ein.

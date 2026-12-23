@@ -55,5 +55,5 @@ ios/
   ios/e2e/start.sh > /tmp/mt-e2e.env && cat /tmp/mt-e2e.env
   ```
   Dann in Xcode im Schema unter Test → Arguments die Umgebungsvariablen `PUBLIC_LINK` und `PASSWORD_LINK` mit den ausgegebenen Werten setzen und ⌘U drücken. Ohne die Variablen laufen nur die Demo-Tests.
-- GitHub Actions (`.github/workflows/ios.yml`) baut die App auf macOS, führt beide Testarten im Simulator aus und lädt die Screenshots als Artefakt `ios-screenshots` hoch.
+- Eine CI-Prüfung gibt es seit 1.2.0 nicht mehr: Der Workflow `ios.yml` (App bauen und beide Testarten im Simulator auf einem macOS-Runner) wurde entfernt, weil die macOS-Runner nicht starteten. Die Tests laufen nur noch von Hand auf einem Mac (`swift test --package-path ios/MediaTimelineKit`, UI-Tests in Xcode wie oben). Der Workflow steht im Git-Verlauf (`git log --diff-filter=D -- .github/workflows/ios.yml`) und lässt sich von dort wiederherstellen.
 - Die Version (`MARKETING_VERSION` im Projekt) ist die der Webseite. `frontend/src/lib/version.test.ts` prüft den Gleichstand.

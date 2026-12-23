@@ -208,6 +208,10 @@ Dieses Dokument hält fest, was in den Claude-Code-Sitzungen gebaut wurde, **war
 - Wunsch: „zwei Actions, einen Reviewer und einen Tester“. Gemeint waren Claude-Code-Agenten (Subagenten), nicht GitHub Actions: `.claude/agents/reviewer.md` (nur lesen, Befunde nach Schwere mit Fehlerfall) und `.claude/agents/tester.md` (drei Befehle plus Browser-Test nach dem Test-Setup unten, ehrliche Trennung von Attrappen). Der Reviewer postet nichts auf GitHub, der Tester ändert keinen Quellcode.
 - Kein eigener PR und keine Versionserhöhung, weil es nur Werkzeugkonfiguration ist; sie reiste im offenen PR #77 mit, weil dessen Branch belegt war.
 
+### iOS-Test aus der CI entfernt (im PR zu 1.2.0)
+- Auf Wunsch des Nutzers („der Test kann erstmal weg“) wurde `.github/workflows/ios.yml` gelöscht. Auslöser: Der macOS-Auftrag wurde bei den letzten Läufen ohne Runner abgebrochen (0 Schritte, kein Runner) und machte jeden PR rot, der `backend/src/**` ändert.
+- Die iOS-App (`ios/`), ihre Tests und der Branch `ci/ios-screenshots` bleiben. Änderungen an `ios/**` sind in der CI nun ungeprüft. Wieder einführen: die Datei aus dem Verlauf holen (`git log --diff-filter=D -- .github/workflows/ios.yml`, dann `git checkout <Commit>^ -- .github/workflows/ios.yml`). Die älteren Einträge zu `ios.yml` oben beschreiben, wie der Workflow arbeitete.
+
 ## Test-Setup in der Cloud-Sitzung
 
 Die E2E-Skripte und Mocks lagen im Scratchpad der Sitzung, nicht im Repo. So lassen sie sich neu bauen:

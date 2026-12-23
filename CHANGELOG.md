@@ -14,6 +14,7 @@ Alle nennenswerten Änderungen an mediatimeline. Das Format folgt [Keep a Change
 
 ### Entwicklung
 - Zwei Claude-Code-Agenten im Repository (`.claude/agents/`): **reviewer** (liest die Änderung gegen `main` und prüft sie nach den Regeln aus `CLAUDE.md`, ohne etwas zu ändern) und **tester** (führt `check`, `test`, `build` und bei Oberflächen- oder API-Änderungen einen Browser-Test mit Screenshots gegen Attrappen aus und berichtet ehrlich, was nur gegen Attrappen lief). Die Anwendung ist davon nicht betroffen.
+- Der iOS-Test in der CI ist abgeschaltet (Workflow `ios.yml` entfernt): Die macOS-Aufträge wurden ohne Runner abgebrochen und machten jeden Pull Request rot, der `backend/src/**` berührt. Die iOS-App und ihre Tests sind unverändert; die Tests laufen nur noch von Hand auf einem Mac (siehe `ios/README.md`).
 
 ## [1.1.1] – 2026-11-01
 

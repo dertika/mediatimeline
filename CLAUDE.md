@@ -45,8 +45,9 @@ Zwei Projekt-Agenten in `.claude/agents/`: `reviewer` (nur lesen, prüft den Dif
 npm run check   # svelte-check + tsc
 npm test        # Vitest Backend + Frontend
 npm run build   # Frontend + Backend
-# iOS: kein Swift in der Sitzung. Build + Tests nur über .github/workflows/ios.yml (macOS),
-# Screenshots landen verkleinert auf dem Branch ci/ios-screenshots (git fetch).
+# iOS: kein Swift in der Sitzung. Die CI-Prüfung (früher .github/workflows/ios.yml) ist seit 1.2.0
+# abgeschaltet; Swift-Tests nur noch auf einem Mac: swift test --package-path ios/MediaTimelineKit,
+# UI-Tests in Xcode (ios/README.md). Der Branch ci/ios-screenshots ist ein Überbleibsel.
 ```
 
 ## Arbeitsweise mit dem Nutzer
